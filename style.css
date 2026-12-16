@@ -1,0 +1,70 @@
+:root{--bg:#f4f6f5;--card:#fff;--pri:#1f6f5c;--pri2:#e3f0ec;--txt:#1d2422;--mut:#5f6b67;--line:#d9e0dd;--danger:#b3261e;--yellow:#fff6cc}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--txt);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:17px}
+.top{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:8px;background:var(--pri);color:#fff;padding:10px 12px;padding-top:calc(10px + env(safe-area-inset-top))}
+.top h1{flex:1;margin:0;font-size:21px;font-weight:700}
+.icon-btn{width:46px;height:46px;border:0;border-radius:12px;background:rgba(255,255,255,.15);color:#fff;font-size:26px;line-height:1}
+main{padding:12px;max-width:760px;margin:0 auto;padding-bottom:40px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+.card h2{margin:0 0 10px;font-size:19px}
+h3{margin:12px 0 6px;font-size:17px}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:50px;padding:10px 16px;border-radius:12px;border:1px solid var(--line);background:#fff;color:var(--txt);font-size:17px;font-weight:600;cursor:pointer;text-decoration:none}
+.btn.pri{background:var(--pri);border-color:var(--pri);color:#fff}
+.btn.danger{color:var(--danger);border-color:#f0c4c1}
+.btn.block{display:flex;width:100%}
+.btn.small{min-height:44px;padding:6px 12px;font-size:16px}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+.row>.btn{flex:1}
+label{display:block;font-weight:600;margin:10px 0 4px}
+input,select{width:100%;min-height:48px;font-size:18px;padding:8px 10px;border:1px solid #b9c4c0;border-radius:10px;background:var(--yellow);color:var(--txt)}
+input:focus,select:focus{outline:3px solid #9fd0c2}
+.muted{color:var(--mut);font-size:15px}
+.hint{font-size:15px;color:var(--mut);margin:4px 0 0}
+.month{display:flex;align-items:center;gap:8px;width:100%;text-align:left;background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:10px;font-size:18px;min-height:64px}
+.month .nm{flex:1;font-weight:700}
+.month .amt{font-weight:700;color:var(--pri)}
+.exp{border-top:1px solid var(--line);padding:10px 0}
+.exp:first-of-type{border-top:0}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.hours{display:grid;grid-template-columns:70px 1fr;gap:8px;align-items:center;margin-bottom:8px}
+.hours b{font-size:19px}
+.seg{display:flex;border:1px solid var(--pri);border-radius:12px;overflow:hidden;margin-bottom:8px}
+.seg button{flex:1;min-height:48px;border:0;background:#fff;color:var(--pri);font-size:16px;font-weight:600}
+.seg button.on{background:var(--pri);color:#fff}
+.result{background:var(--pri2);border-radius:12px;padding:10px 12px;margin-top:10px;font-size:17px}
+.result b{font-size:19px}
+.tablewrap{overflow-x:auto;-webkit-overflow-scrolling:touch;background:#fff;border:1px solid var(--line);border-radius:12px}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{padding:9px 7px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th{background:var(--pri2);font-size:13px;white-space:normal;min-width:62px;vertical-align:bottom}
+th:first-child,td:first-child{text-align:left;font-weight:700;position:sticky;left:0;background:#fff}
+th:first-child{background:var(--pri2)}
+tr.tot td{font-weight:700;background:#eef3f1}
+td.big{font-weight:700}
+.apt-cards{display:grid;gap:8px}
+.apt{background:#fff;border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.apt .h{display:flex;justify-content:space-between;font-size:19px;font-weight:700}
+.apt .d{display:flex;justify-content:space-between;font-size:15px;color:var(--mut);padding-top:2px}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#222;color:#fff;padding:12px 18px;border-radius:12px;z-index:20;font-size:16px}
+.mils{width:100%}
+.mils input{min-height:44px;font-size:16px;padding:6px}
+.mils th{font-size:12px}
+.warn{color:var(--danger);font-weight:600}
+dialog{border:0;border-radius:16px;padding:18px;max-width:92vw;width:420px}
+dialog::backdrop{background:rgba(0,0,0,.4)}
+@media print{
+ .no-print,header.top{display:none!important}
+ body{background:#fff;font-size:12px}
+ main{padding:0;max-width:none}
+ .tablewrap{overflow:visible;border:0}
+ table{font-size:11px}
+ th,td{padding:5px 4px}
+ .only-screen{display:none!important}
+}
+.bk{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:4px 0}
+.tag{font-style:normal;font-size:13px;padding:2px 6px;border-radius:8px;background:#e6e6e6;color:#444;white-space:nowrap}
+.tag.on{background:#cfe8df;color:#144c3f}
+/* Ο πίνακας αποτελεσμάτων χωράει σε οθόνη κινητού */
+#resTable{font-size:13.5px;table-layout:auto}
+#resTable th,#resTable td{padding:8px 3px}
+#resTable th{font-size:11px;min-width:0}
