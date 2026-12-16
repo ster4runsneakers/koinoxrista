@@ -107,3 +107,27 @@ tr.sub td{font-style:italic}
  .doc-table th{font-size:9.5px}
  .sub-nm{font-size:10px;max-width:58px}
 }
+.pay-unit .h,.role .rh{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.pay-unit .h{font-size:20px;margin-bottom:6px}
+.role{border-top:1px solid var(--line);padding-top:8px;margin-top:8px}
+.kv{display:flex;justify-content:space-between;gap:8px;padding:3px 0}
+.st{font-size:13px;font-weight:700;padding:3px 8px;border-radius:10px;white-space:nowrap}
+.st-paid{background:#d6efe3;color:#145c3f}
+.st-partial{background:#fff0c2;color:#6b4e00}
+.st-unpaid{background:#f8d7d5;color:#8c1d18}
+.st-credit{background:#d9e6fb;color:#1b3f7a}
+.pay{display:flex;justify-content:space-between;align-items:center;gap:6px;padding:6px 0;border-bottom:1px dashed var(--line);font-size:15px;flex-wrap:wrap}
+.addpay{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:8px}
+.addpay input{min-height:44px;font-size:16px}
+.btn.small.pri{background:var(--pri);color:#fff;border-color:var(--pri)}
+table.mini{width:100%;font-size:14px;margin-top:4px}
+table.mini td:first-child,table.mini th:first-child{position:static}
+.apt{margin-bottom:8px}
+table.ledger{margin-top:10px;border-top:2px solid var(--line)}
+.receipt .stamp{margin:16px auto 4px;width:max-content;border:3px solid #1f6f5c;color:#1f6f5c;font-weight:800;font-size:24px;padding:6px 18px;border-radius:8px;transform:rotate(-4deg);letter-spacing:1px}
+.sign{margin-top:26px;text-align:right;padding-right:10px}
+.sign .mname{font-size:15px;color:var(--mut)}
+.sigspace{height:70px}
+#collMonths{font-size:13px}
+#collMonths td:first-child,#collMonths th:first-child{white-space:normal;max-width:92px}
+#collMonths .btn.small{min-height:38px;padding:4px 8px;font-size:14px}
