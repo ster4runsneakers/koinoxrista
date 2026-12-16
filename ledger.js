@@ -112,12 +112,12 @@
         var ex = extrasFor(buckets[pi], person, ['charge', 'credit']);
         ex.forEach(function (x) {
           var amt = r2(C.num(x.src.amount));
-          pushLine(person, { type: x.kind, monthId: m.id, period: pi, date: x.src.date || '', desc: x.src.desc || (x.kind === 'credit' ? 'Πίστωση' : 'Χρέωση'), charge: x.kind === 'charge' ? amt : 0, credit: x.kind === 'credit' ? amt : 0, ref: x.src });
+          pushLine(person, { type: x.kind, monthId: m.id, period: pi, date: x.src.date || '', desc: x.src.desc || (x.kind === 'credit' ? 'Πίστωση' : 'Χρέωση'), charge: x.kind === 'charge' ? amt : 0, credit: x.kind === 'credit' ? amt : 0, ref: x.src, comment: x.src.comment || '' });
         });
         var pays = paymentsOf(m, person.unitId, person.role).map(function (p) { return { kind: 'payment', src: p, inMonth: true }; })
           .concat(extrasFor(buckets[pi], person, ['payment']));
         pays.forEach(function (x) {
-          pushLine(person, { type: 'payment', monthId: m.id, period: pi, date: x.src.date || '', desc: 'Πληρωμή' + (x.src.receiptNo ? ' (απόδ. Νο ' + x.src.receiptNo + ')' : ''), charge: 0, credit: r2(C.num(x.src.amount)), ref: x.src, paymentId: x.src.id });
+          pushLine(person, { type: 'payment', monthId: m.id, period: pi, date: x.src.date || '', desc: 'Πληρωμή' + (x.src.receiptNo ? ' (απόδ. Νο ' + x.src.receiptNo + ')' : ''), charge: 0, credit: r2(C.num(x.src.amount)), ref: x.src, paymentId: x.src.id, comment: x.src.comment || '' });
         });
         var extraCharges = r2(ex.filter(function (x) { return x.kind === 'charge'; }).reduce(function (s, x) { return s + C.num(x.src.amount); }, 0));
         var credits = r2(ex.filter(function (x) { return x.kind === 'credit'; }).reduce(function (s, x) { return s + C.num(x.src.amount); }, 0));
@@ -131,6 +131,7 @@
           prev: r2(prev), issue: r2(issue), extraCharges: extraCharges, charges: charges,
           credits: credits, paid: paid, newCredits: newCredits,
           due: due, balance: r2(rest),
+          comments: ex.map(function (x) { return x.src.comment; }).concat(pays.map(function (x) { return x.src.comment; })).filter(function (c) { return c && String(c).trim(); }),
           payments: pays.map(function (x) { return x.src; }),
           extras: ex.map(function (x) { return x.src; }),
           status: statusOf(due, newCredits, rest)

@@ -140,3 +140,8 @@ table.ledger{margin-top:10px;border-top:2px solid var(--line)}
  .book-month{page-break-after:always;break-after:page;border:0}
  .book-month:last-of-type{page-break-after:auto;break-after:auto}
 }
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.chip{min-height:38px;padding:4px 12px;border-radius:20px;border:1px solid var(--pri);background:#fff;color:var(--pri);font-size:15px}
+.cmt{margin-top:6px}
+.cmt-cell{white-space:normal!important;text-align:left!important;font-size:11px;max-width:90px}
+.cmt-line{font-style:italic}
