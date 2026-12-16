@@ -68,3 +68,42 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
 #resTable{font-size:13.5px;table-layout:auto}
 #resTable th,#resTable td{padding:8px 3px}
 #resTable th{font-size:11px;min-width:0}
+.nm{font-weight:500;font-size:15px;color:var(--mut)}
+.unit{border-top:1px solid var(--line);padding:6px 0 12px}
+.unit:first-child{border-top:0}
+.grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:4px}
+.grid4 input{padding:6px 4px;font-size:16px;text-align:center}
+label.small{font-size:12px;font-weight:600;margin:6px 0 3px}
+.doc{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:12px}
+.doc-head{text-align:center;margin-bottom:8px}
+.doc-head .bn{font-size:18px;font-weight:700;color:var(--pri)}
+.doc-head h2{margin:2px 0;font-size:19px}
+.doc-head .mo{font-size:17px}
+.doc table{font-size:13px}
+.doc th,.doc td{padding:6px 4px}
+.doc th.l,.doc td.l{text-align:left;white-space:normal}
+.doc-exp td:first-child,.doc-exp th:first-child{white-space:normal}
+.doc-exp td:nth-child(2),.doc-exp th:nth-child(2){text-align:left;white-space:normal}
+tr.nocharge td{color:var(--mut)}
+tr.sub td{font-style:italic}
+.who{display:flex;justify-content:space-between;gap:8px;font-size:22px;font-weight:700;border-top:2px solid var(--pri);border-bottom:2px solid var(--pri);padding:8px 2px;margin:10px 0}
+.doc-lines{font-size:17px!important}
+.doc-lines td{padding:9px 4px}
+.doc-lines td:first-child{font-weight:500}
+.doc-lines tr.grand td{font-size:21px;font-weight:800;background:var(--pri2)}
+@media print{
+ .doc{border:0;padding:0}
+ .sheet{page-break-after:always;break-after:page}
+ .sheet:last-of-type{page-break-after:auto;break-after:auto}
+}
+.sub-nm{display:block;font-weight:400;font-size:11px;color:var(--mut);white-space:normal;max-width:70px}
+.doc-table{font-size:12px!important}
+.doc-table th,.doc-table td{padding:6px 2px}
+.doc-table th{font-size:10px}
+@media screen and (max-width: 560px){
+ .doc{padding:10px 6px}
+ .doc-table{font-size:11px!important}
+ .doc-table th,.doc-table td{padding:5px 1px}
+ .doc-table th{font-size:9.5px}
+ .sub-nm{font-size:10px;max-width:58px}
+}

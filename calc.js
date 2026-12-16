@@ -45,7 +45,7 @@
   function calculate(month, apartments) {
     apartments = apartments && apartments.length ? apartments : DEFAULT_APARTMENTS;
     var apts = apartments.map(function (a) {
-      return { code: a.code, k: num(a.k), e: num(a.e), t: num(a.t), p: num(a.p) };
+      return { id: a.id, code: a.code, name: a.name || '', k: num(a.k), e: num(a.e), t: num(a.t), p: num(a.p) };
     });
     var expenses = (month.expenses || []).map(function (x) {
       return { desc: x.desc || '', amount: num(x.amount), cat: CATEGORIES.indexOf(x.cat) >= 0 ? x.cat : 'Κοινόχρηστα' };
@@ -59,7 +59,13 @@
     var fixedTotal = round2(oil * (sumP / 1000));
     var hoursTotal = oil - fixedTotal;
 
-    var units = apts.map(function (a) { return num(hours[a.code]) * a.t; });
+    // Οι ώρες παλιών μηνών είναι αποθηκευμένες με τον κωδικό· οι νέες με σταθερό id.
+    // Μονάδα που λείπει από παλιό μήνα = 0 ώρες.
+    function hoursOf(a) {
+      if (a.id != null && hours[a.id] != null && hours[a.id] !== '') return num(hours[a.id]);
+      return num(hours[a.code]);
+    }
+    var units = apts.map(function (a) { return hoursOf(a) * a.t; });
     var sumUnits = sum(units);
 
     var rows = apts.map(function (a, i) {
@@ -74,8 +80,10 @@
       koin = round2(koin); elev = round2(elev); owner = round2(owner);
       var tenant = round2(koin + elev + heatHours + heatFixed);
       return {
+        id: a.id,
         code: a.code,
-        hours: num(hours[a.code]),
+        name: a.name,
+        hours: hoursOf(a),
         units: units[i],
         koin: koin,
         elev: elev,

@@ -55,3 +55,29 @@ console.log('OK απόθεμα πετρελαίου');
 assert.equal(C.round2(12.075), 12.08);
 assert.equal(C.formatMoney(1234.5), '1.234,50');
 console.log('Όλοι οι έλεγχοι πέρασαν.');
+
+// ---- Πρόσθετη μονάδα (π.χ. δεύτερη θέση) ----
+const base = C.calculate(jan);
+// Μονάδα με 0 χιλιοστά: τα υπόλοιπα δεν αλλάζουν
+const withZero = C.DEFAULT_APARTMENTS.concat([{ id: 'x1', code: 'Ρ7', k: 0, e: 0, t: 0, p: 0 }]);
+const z = C.calculate(jan, withZero);
+assert.equal(z.rows.length, 8);
+assert.deepEqual(z.rows.slice(0, 7).map(x => x.total), base.rows.map(x => x.total));
+assert.equal(z.rows[7].total, 0);
+// Μονάδα με χιλιοστά: μοιράζεται με τα δικά της χιλιοστά / 1000, θέρμανση 0
+const withP7 = C.DEFAULT_APARTMENTS.concat([{ id: 'x2', code: 'Ρ7', k: 2.5, e: 0, t: 0, p: 0 }]);
+const q = C.calculate(jan, withP7);
+assert.deepEqual(q.rows.slice(0, 7).map(x => x.total), base.rows.map(x => x.total));
+assert.equal(q.rows[7].koin, 0.27);
+assert.equal(q.rows[7].total, 0.27);
+assert.equal(C.calculate(may, withP7).rows[7].total, 0.40);
+// Παλιός μήνας με ώρες ανά κωδικό + νέος μήνας με ώρες ανά id, μονάδα που λείπει = 0 ώρες
+const byId = C.DEFAULT_APARTMENTS.map((a, i) => Object.assign({ id: 'id' + i }, a)).concat([{ id: 'x3', code: 'Ρ7', k: 0, e: 0, t: 0, p: 0 }]);
+const janId = Object.assign({}, jan, { hours: { id0: 65, id1: 71, id2: 28, id3: 83, id4: 33, id5: 94 } });
+assert.deepEqual(C.calculate(janId, byId).rows.slice(0, 7).map(x => x.total), base.rows.map(x => x.total));
+assert.deepEqual(C.calculate(jan, byId).rows.slice(0, 7).map(x => x.total), base.rows.map(x => x.total));
+// Μετονομασία κωδικού: οι ώρες μένουν στο id
+const renamed = byId.map(a => a.code === 'Γ2' ? Object.assign({}, a, { code: 'Γ2α' }) : a);
+assert.equal(C.calculate(janId, renamed).rows[5].total, 148.57);
+console.log('OK πρόσθετη μονάδα');
+console.log('Όλοι οι έλεγχοι πέρασαν (2).');

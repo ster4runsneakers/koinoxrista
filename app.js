@@ -16,16 +16,36 @@
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
 
   function fresh() {
-    return { version: 1, apartments: clone(C.DEFAULT_APARTMENTS), months: [] };
+    return normalize({ version: 1, apartments: clone(C.DEFAULT_APARTMENTS), months: [] });
+  }
+  // Κάθε μονάδα παίρνει σταθερό id, ώστε να κρατιούνται οι ώρες αν αλλάξει ο κωδικός.
+  // Παλιά δεδομένα: οι ώρες ήταν με τον κωδικό και μεταφέρονται στο id.
+  function normalize(d) {
+    if (typeof d.buildingName !== 'string') d.buildingName = '';
+    d.apartments.forEach(function (a) {
+      if (!a.id) a.id = 'u-' + uid();
+      if (typeof a.name !== 'string') a.name = '';
+    });
+    d.months.forEach(function (m) {
+      m.hours = m.hours || {};
+      d.apartments.forEach(function (a) {
+        if (m.hours[a.id] == null && a.code != null && m.hours[a.code] != null && m.hours[a.code] !== '') {
+          m.hours[a.id] = m.hours[a.code];
+        }
+      });
+      d.apartments.forEach(function (a) { if (a.code !== a.id) delete m.hours[a.code]; });
+    });
+    return d;
   }
   function load() {
     try {
       var s = localStorage.getItem(KEY);
-      if (s) { var d = JSON.parse(s); if (d && Array.isArray(d.months) && Array.isArray(d.apartments)) return d; }
+      if (s) { var d = JSON.parse(s); if (d && Array.isArray(d.months) && Array.isArray(d.apartments)) return normalize(d); }
     } catch (e) {}
     return fresh();
   }
   var db = load();
+  save();
   function save() { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) { toast('Δεν αποθηκεύτηκε. Η μνήμη είναι γεμάτη;'); } }
 
   function toast(msg) {
@@ -95,10 +115,14 @@
     var h = location.hash || '#/';
     var parts = h.replace(/^#\/?/, '').split('/');
     window.scrollTo(0, 0);
+    setTimeout(fitDocTables, 0);
     if (parts[0] === 'm' && parts[1]) {
       var m = findMonth(parts[1]);
       if (!m) return go('#/');
       if (parts[2] === 'results') return viewResults(m);
+      if (parts[2] === 'issue') return viewIssue(m);
+      if (parts[2] === 'all') return viewUnitSheets(m, null);
+      if (parts[2] === 'u' && parts[3]) return viewUnitSheets(m, decodeURIComponent(parts[3]));
       return viewMonth(m);
     }
     if (parts[0] === 'new') return viewNew();
@@ -176,7 +200,7 @@
     html += '<div class="card"><h2>Ώρες θέρμανσης</h2><p class="hint">Ώρες που μέτρησε ο ωρομετρητής κάθε διαμερίσματος αυτόν τον μήνα. Άφησέ το κενό αν δεν είχε θέρμανση.</p><div style="height:8px"></div>';
     db.apartments.forEach(function (a) {
       if (C.num(a.t) === 0) return;
-      html += '<div class="hours"><b>' + esc(a.code) + '</b><input inputmode="decimal" data-hours="' + esc(a.code) + '" value="' + esc(fmtIn(m.hours[a.code])) + '" placeholder="0"></div>';
+      html += '<div class="hours"><b>' + esc(a.code) + '</b><input inputmode="decimal" data-hours="' + esc(a.id) + '" value="' + esc(fmtIn(m.hours[a.id])) + '" placeholder="0"></div>';
     });
     html += '</div>';
 
@@ -299,7 +323,7 @@
     // κάρτες ανά διαμέρισμα (εύκολες στο κινητό)
     html += '<div class="apt-cards only-screen">';
     r.rows.forEach(function (x) {
-      html += '<div class="apt"><div class="h"><span>' + esc(x.code) + '</span><span>' + fmt(x.total) + ' €</span></div>';
+      html += '<div class="apt"><div class="h"><span>' + esc(x.code) + (x.name ? ' <small class="nm">' + esc(x.name) + '</small>' : '') + '</span><span>' + fmt(x.total) + ' €</span></div>';
       html += '<div class="d"><span>Κοινόχρηστα</span><span>' + fmt(x.koin) + '</span></div>';
       if (x.elev || r.totals.elev) html += '<div class="d"><span>Ανελκυστήρας</span><span>' + fmt(x.elev) + '</span></div>';
       if (heat) {
@@ -310,6 +334,7 @@
         html += '<div class="d"><span>Σύνολο ενοίκου</span><span>' + fmt(x.tenant) + '</span></div>';
         html += '<div class="d"><span>Ιδιοκτήτη</span><span>' + fmt(x.owner) + '</span></div>';
       }
+      html += '<div style="text-align:right;margin-top:6px"><button class="btn small" data-unit="' + esc(x.id) + '">Ειδοποιητήριο</button></div>';
       html += '</div>';
     });
     html += '<div class="apt" style="background:var(--pri2)"><div class="h"><span>ΣΥΝΟΛΟ</span><span>' + fmt(r.totals.total) + ' €</span></div></div></div>';
@@ -344,11 +369,17 @@
     html += '</tr></tbody></table></div>';
     html += '<p class="hint">Ποσά σε €. Για να το στείλεις, βγάλε φωτογραφία την οθόνη ή τύπωσέ το.</p>';
 
+    html += '<div class="card no-print" style="margin-top:12px"><h2>Για εκτύπωση ή αποστολή</h2><button class="btn pri block" id="issueBtn">Έκδοση όλης της πολυκατοικίας</button><div style="height:8px"></div><button class="btn block" id="allUnitsBtn">Ειδοποιητήρια όλων (ένα ανά σελίδα)</button></div>';
     html += '<div class="row no-print" style="margin-top:12px"><button class="btn" id="printBtn">Εκτύπωση / PDF</button><button class="btn" id="shareBtn">Κοινοποίηση</button></div>';
     html += '<div style="height:10px"></div><button class="btn block no-print" id="editBtn">Πίσω στις αλλαγές</button>';
     app.innerHTML = html;
 
     document.getElementById('printBtn').onclick = function () { window.print(); };
+    document.getElementById('issueBtn').onclick = function () { go('#/m/' + m.id + '/issue'); };
+    document.getElementById('allUnitsBtn').onclick = function () { go('#/m/' + m.id + '/all'); };
+    Array.prototype.forEach.call(app.querySelectorAll('[data-unit]'), function (b) {
+      b.onclick = function () { go('#/m/' + m.id + '/u/' + b.getAttribute('data-unit')); };
+    });
     document.getElementById('editBtn').onclick = function () { go('#/m/' + m.id); };
     document.getElementById('shareBtn').onclick = function () {
       var lines = ['Κοινόχρηστα – ' + m.title];
@@ -362,38 +393,230 @@
   }
 
   // ---------- ρυθμίσεις ----------
+  function milsSums() {
+    var out = {};
+    ['k', 'e', 't', 'p'].forEach(function (c) {
+      out[c] = db.apartments.reduce(function (a, x) { return a + C.num(x[c]); }, 0);
+    });
+    return out;
+  }
+  function milsWarnHtml() {
+    var sm = milsSums();
+    var h = '';
+    if (Math.abs(sm.k - 1000) > 0.001) h += '<div class="warn">Προσοχή: τα χιλιοστά κοινοχρήστων βγάζουν ' + C.formatMoney(sm.k, sm.k % 1 ? 1 : 0) + ' αντί για 1000.</div>';
+    var codes = db.apartments.map(function (a) { return String(a.code || '').trim(); });
+    var dup = codes.filter(function (c, i) { return c && codes.indexOf(c) !== i; });
+    if (dup.length) h += '<div class="warn">Προσοχή: ο κωδικός «' + esc(dup[0]) + '» υπάρχει δύο φορές.</div>';
+    if (codes.indexOf('') >= 0) h += '<div class="warn">Προσοχή: μια μονάδα δεν έχει κωδικό.</div>';
+    return h;
+  }
   function viewSettings() {
     setHeader('Ρυθμίσεις', '#/');
-    var cols = [['k', 'Κοινόχρ.'], ['e', 'Ανελκ.'], ['t', 'Θέρμανσης'], ['p', 'Πάγιο πετρ.']];
-    var html = '<div class="card"><h2>Διαμερίσματα και χιλιοστά</h2><p class="hint">Άλλαξέ τα μόνο αν αλλάξουν τα χιλιοστά της πολυκατοικίας.</p><div class="tablewrap" style="margin-top:8px"><table class="mils"><thead><tr><th>Διαμ.</th>';
-    cols.forEach(function (c) { html += '<th>' + c[1] + '</th>'; });
-    html += '</tr></thead><tbody>';
+    var cols = [['k', 'Κοινόχρηστα'], ['e', 'Ανελκυστήρα'], ['t', 'Θέρμανσης'], ['p', 'Πάγιο πετρελαίου']];
+    var html = '<div class="card"><label for="bname">Όνομα / τίτλος πολυκατοικίας (προαιρετικό)</label><input id="bname" value="' + esc(db.buildingName) + '" placeholder="π.χ. Πολυκατοικία"><p class="hint">Μπαίνει πάνω στις εκδόσεις και στα ειδοποιητήρια.</p></div>';
+    html += '<div class="card"><h2>Διαμερίσματα / θέσεις και χιλιοστά</h2><p class="hint">Μπορείς να αλλάξεις κωδικό και χιλιοστά, να προσθέσεις ή να αφαιρέσεις μονάδα. Το όνομα είναι προαιρετικό.</p><div id="units">';
     db.apartments.forEach(function (a, i) {
-      html += '<tr><td>' + esc(a.code) + '</td>';
-      cols.forEach(function (c) { html += '<td><input inputmode="decimal" data-apt="' + i + '" data-col="' + c[0] + '" value="' + esc(fmtIn(a[c[0]])) + '" aria-label="' + esc(a.code + ' ' + c[1]) + '"></td>'; });
-      html += '</tr>';
+      html += '<div class="unit"><div class="grid2"><div><label>Κωδικός</label><input data-u="' + i + '" data-f="code" value="' + esc(a.code) + '"></div>' +
+        '<div><label>Όνομα (προαιρετικό)</label><input data-u="' + i + '" data-f="name" value="' + esc(a.name) + '" placeholder="π.χ. ένοικος ή ιδιοκτήτης"></div></div>';
+      html += '<div class="grid4">';
+      cols.forEach(function (c) { html += '<div><label class="small">Χιλ. ' + c[1] + '</label><input inputmode="decimal" data-u="' + i + '" data-f="' + c[0] + '" value="' + esc(fmtIn(a[c[0]])) + '"></div>'; });
+      html += '</div><div style="text-align:right;margin-top:8px"><button class="btn small danger" data-delunit="' + i + '">Αφαίρεση</button></div></div>';
     });
-    html += '<tr class="tot" id="milTot"></tr></tbody></table></div><div style="height:10px"></div><button class="btn small" id="resetMils">Επαναφορά αρχικών χιλιοστών</button></div>';
+    html += '</div><button class="btn block" id="addUnit">+ Προσθήκη διαμερίσματος / θέσης</button>';
+    html += '<div class="result" id="milSums"></div><div id="milWarn"></div>';
+    html += '<div style="height:10px"></div><button class="btn small" id="resetMils">Επαναφορά αρχικών διαμερισμάτων και χιλιοστών</button></div>';
     html += '<div class="card"><h2>Αντίγραφο ασφαλείας</h2><button class="btn block" id="bkBtn2">Αντίγραφο ασφαλείας / Επαναφορά</button></div>';
-    html += '<p class="muted">Όλα τα στοιχεία μένουν μόνο σε αυτή τη συσκευή. Δεν στέλνονται πουθενά.</p>';
+    html += '<p class="muted">Όλα τα στοιχεία, και τα ονόματα, μένουν μόνο σε αυτή τη συσκευή και στο αρχείο αντιγράφου. Δεν στέλνονται πουθενά.</p>';
     app.innerHTML = html;
-    function totals() {
-      var s = '';
-      s += '<td>Σύνολο</td>';
-      cols.forEach(function (c) {
-        var v = db.apartments.reduce(function (a, x) { return a + C.num(x[c[0]]); }, 0);
-        s += '<td>' + C.formatMoney(v, v % 1 ? 1 : 0) + '</td>';
-      });
-      document.getElementById('milTot').innerHTML = s;
+
+    function refresh() {
+      var sm = milsSums();
+      document.getElementById('milSums').innerHTML = 'Σύνολο χιλιοστών · Κοινόχρηστα: <b>' + C.formatMoney(sm.k, sm.k % 1 ? 1 : 0) + '</b> · Ανελκυστήρα: <b>' + C.formatMoney(sm.e, sm.e % 1 ? 1 : 0) +
+        '</b> · Θέρμανσης: <b>' + C.formatMoney(sm.t, sm.t % 1 ? 1 : 0) + '</b> · Πάγιο: <b>' + C.formatMoney(sm.p, sm.p % 1 ? 1 : 0) + '</b>';
+      document.getElementById('milWarn').innerHTML = milsWarnHtml();
     }
-    totals();
-    Array.prototype.forEach.call(app.querySelectorAll('[data-apt]'), function (el) {
-      el.oninput = function () { db.apartments[+el.getAttribute('data-apt')][el.getAttribute('data-col')] = el.value; save(); totals(); };
+    refresh();
+    document.getElementById('bname').oninput = function (e) { db.buildingName = e.target.value; save(); };
+    Array.prototype.forEach.call(app.querySelectorAll('[data-u]'), function (el) {
+      var f = el.getAttribute('data-f');
+      el.oninput = function () {
+        var a = db.apartments[+el.getAttribute('data-u')];
+        if (f === 'code') {
+          // Κράτα τις ώρες παλιών μηνών που είναι γραμμένες με τον παλιό κωδικό.
+          var old = a.code;
+          db.months.forEach(function (m) {
+            if (m.hours && m.hours[a.id] == null && m.hours[old] != null) m.hours[a.id] = m.hours[old];
+          });
+        }
+        a[f] = el.value; save(); refresh();
+      };
     });
+    Array.prototype.forEach.call(app.querySelectorAll('[data-delunit]'), function (b) {
+      b.onclick = function () {
+        var i = +b.getAttribute('data-delunit');
+        if (db.apartments.length <= 1) { toast('Πρέπει να μείνει τουλάχιστον μία μονάδα.'); return; }
+        if (confirm('Να αφαιρεθεί το «' + db.apartments[i].code + '»; Θα λείπει από όλους τους μήνες.')) {
+          db.apartments.splice(i, 1); save(); viewSettings();
+        }
+      };
+    });
+    document.getElementById('addUnit').onclick = function () {
+      db.apartments.push({ id: 'u-' + uid(), code: '', name: '', k: '', e: '', t: '', p: '' });
+      save(); viewSettings();
+      var inputs = app.querySelectorAll('[data-f="code"]');
+      if (inputs.length) inputs[inputs.length - 1].focus();
+    };
     document.getElementById('resetMils').onclick = function () {
-      if (confirm('Να επανέλθουν τα αρχικά χιλιοστά;')) { db.apartments = clone(C.DEFAULT_APARTMENTS); save(); viewSettings(); }
+      if (confirm('Να επανέλθουν τα αρχικά διαμερίσματα και χιλιοστά; Οι μονάδες που πρόσθεσες και τα ονόματα θα χαθούν.')) {
+        db.apartments = clone(C.DEFAULT_APARTMENTS); normalize(db); save(); viewSettings();
+      }
     };
     document.getElementById('bkBtn2').onclick = function () { go('#/backup'); };
+  }
+
+  // ---------- εκδόσεις για εκτύπωση / αποστολή ----------
+  function bname() { return (db.buildingName || '').trim(); }
+  function lt(v) { return C.formatMoney(v, v % 1 ? 1 : 0); }
+  function hrs(v) { return v ? lt(v) : ''; }
+
+  function expensesBlock(m, r) {
+    var h = '<table class="doc-exp"><thead><tr><th>Δαπάνη</th><th>Κατηγορία</th><th>Ποσό €</th></tr></thead><tbody>';
+    var any = false;
+    (m.expenses || []).forEach(function (x) {
+      var amt = C.num(x.amount);
+      if (!amt) return;
+      any = true;
+      h += '<tr><td>' + esc(x.desc || '—') + '</td><td>' + esc(CATS.indexOf(x.cat) >= 0 ? x.cat : 'Κοινόχρηστα') + '</td><td>' + fmt(amt) + '</td></tr>';
+    });
+    if (!any) h += '<tr><td colspan="3" class="muted">—</td></tr>';
+    h += '<tr class="tot"><td colspan="2">Σύνολο δαπανών (χωρίς θέρμανση)</td><td>' + fmt(r.expensesTotal) + '</td></tr>';
+    var o = r.oilInfo;
+    if (o.mode === 'stock') {
+      h += '<tr class="nocharge"><td>Αγορά πετρελαίου' + (o.bought ? ' (' + lt(o.bought) + ' λίτρα × ' + C.formatMoney(o.price, 4) + ' €)' : '') + '</td><td><i class="tag">δεν χρεώνεται</i></td><td>' + fmt(C.round2(o.bought * o.price)) + '</td></tr>';
+      h += '<tr><td>Κατανάλωση πετρελαίου (' + lt(o.liters) + ' λίτρα × ' + C.formatMoney(o.price, 4) + ' €)</td><td>Θέρμανση</td><td>' + fmt(o.value) + '</td></tr>';
+    } else if (o.value) {
+      h += '<tr><td>Κατανάλωση πετρελαίου</td><td>Θέρμανση</td><td>' + fmt(o.value) + '</td></tr>';
+    }
+    if (r.hasHeating) {
+      h += '<tr class="sub"><td colspan="2">Θέρμανση με τις ώρες</td><td>' + fmt(r.hoursTotal) + '</td></tr>';
+      h += '<tr class="sub"><td colspan="2">Θέρμανση πάγιο</td><td>' + fmt(r.fixedTotal) + '</td></tr>';
+    }
+    h += '</tbody></table>';
+    return h;
+  }
+
+  function shareText(title, text) {
+    if (navigator.share) navigator.share({ title: title, text: text }).catch(function () {});
+    else if (navigator.clipboard) navigator.clipboard.writeText(text).then(function () { toast('Αντιγράφηκε. Μπορείς να το επικολλήσεις.'); });
+    else window.print();
+  }
+
+  function viewIssue(m) {
+    setHeader('Έκδοση πολυκατοικίας', '#/m/' + m.id + '/results');
+    var r = calc(m);
+    var heat = r.hasHeating;
+    var anyOwner = r.rows.some(function (x) { return x.owner !== 0; });
+    var anyName = r.rows.some(function (x) { return x.name; });
+    var html = '<div class="doc" id="issueDoc">';
+    html += '<div class="doc-head">' + (bname() ? '<div class="bn">' + esc(bname()) + '</div>' : '') + '<h2>Έκδοση κοινοχρήστων – ' + esc(m.title) + '</h2></div>';
+    html += '<h3>Δαπάνες</h3>' + expensesBlock(m, r);
+    if (Math.abs(r.sumK - 1000) > 0.001) html += '<div class="warn">Τα χιλιοστά κοινοχρήστων δεν βγάζουν 1000 (τώρα ' + C.formatMoney(r.sumK, 1) + ').</div>';
+    html += '<h3>Κατανομή</h3><div class="tablewrap"><table class="doc-table" id="issueTable"><thead><tr><th>' + (anyName ? 'Διαμ. / Όνομα' : 'Διαμ.') + '</th>';
+    if (heat) html += '<th>Ώρες</th>';
+    html += '<th>Κοινόχρηστα</th>';
+    if (r.totals.elev) html += '<th>Ανελκυστήρας</th>';
+    if (heat) html += '<th>Θέρμανση (ώρες)</th><th>Θέρμανση (πάγιο)</th>';
+    html += '<th>Σύνολο ενοίκου</th><th>Ιδιοκτήτη</th><th>Γενικό σύνολο</th></tr></thead><tbody>';
+    r.rows.forEach(function (x) {
+      html += '<tr data-code="' + esc(x.code) + '"><td>' + esc(x.code) + (x.name ? '<small class="sub-nm">' + esc(x.name) + '</small>' : '') + '</td>';
+      if (heat) html += '<td>' + hrs(x.hours) + '</td>';
+      html += '<td>' + fmt(x.koin) + '</td>';
+      if (r.totals.elev) html += '<td>' + fmt(x.elev) + '</td>';
+      if (heat) html += '<td>' + fmt(x.heatHours) + '</td><td>' + fmt(x.heatFixed) + '</td>';
+      html += '<td>' + fmt(x.tenant) + '</td><td>' + fmt(x.owner) + '</td><td class="big">' + fmt(x.total) + '</td></tr>';
+    });
+    var t = r.totals;
+    html += '<tr class="tot"><td>ΣΥΝΟΛΟ</td>';
+    if (heat) html += '<td>' + lt(t.hours) + '</td>';
+    html += '<td>' + fmt(t.koin) + '</td>';
+    if (t.elev) html += '<td>' + fmt(t.elev) + '</td>';
+    if (heat) html += '<td>' + fmt(t.heatHours) + '</td><td>' + fmt(t.heatFixed) + '</td>';
+    html += '<td>' + fmt(t.tenant) + '</td><td>' + fmt(t.owner) + '</td><td>' + fmt(t.total) + '</td></tr></tbody></table></div>';
+    html += '<p class="hint">Ποσά σε €.</p></div>';
+    html += '<div class="row no-print" style="margin-top:12px"><button class="btn pri" id="printBtn">Εκτύπωση / PDF</button><button class="btn" id="shareBtn">Κοινοποίηση</button></div>';
+    html += '<div class="no-print" style="margin-top:12px"><label for="unitSel">Ειδοποιητήριο για:</label><div class="row"><select id="unitSel">';
+    r.rows.forEach(function (x) { html += '<option value="' + esc(x.id) + '">' + esc(x.code) + (x.name ? ' – ' + esc(x.name) : '') + '</option>'; });
+    html += '</select><button class="btn" id="unitGo">Άνοιγμα</button></div><div style="height:8px"></div><button class="btn block" id="allBtn">Ειδοποιητήρια όλων (ένα ανά σελίδα)</button></div>';
+    app.innerHTML = html;
+    document.getElementById('printBtn').onclick = function () { window.print(); };
+    document.getElementById('unitGo').onclick = function () { go('#/m/' + m.id + '/u/' + document.getElementById('unitSel').value); };
+    document.getElementById('allBtn').onclick = function () { go('#/m/' + m.id + '/all'); };
+    document.getElementById('shareBtn').onclick = function () {
+      var lines = [(bname() ? bname() + ' – ' : '') + 'Κοινόχρηστα – ' + m.title];
+      r.rows.forEach(function (x) { lines.push(x.code + (x.name ? ' ' + x.name : '') + ': ' + fmt(x.total) + ' €'); });
+      lines.push('Σύνολο: ' + fmt(r.totals.total) + ' €');
+      shareText('Κοινόχρηστα – ' + m.title, lines.join('\n'));
+    };
+  }
+
+  function unitSheetHtml(m, r, x) {
+    var heat = r.hasHeating;
+    var h = '<div class="doc sheet" data-code="' + esc(x.code) + '">';
+    h += '<div class="doc-head">' + (bname() ? '<div class="bn">' + esc(bname()) + '</div>' : '') + '<h2>Ειδοποιητήριο κοινοχρήστων</h2><div class="mo">' + esc(m.title) + '</div></div>';
+    h += '<div class="who"><span>' + esc(x.code) + '</span>' + (x.name ? '<span>' + esc(x.name) + '</span>' : '') + '</div>';
+    h += '<table class="doc-lines"><tbody>';
+    h += '<tr><td>Κοινόχρηστα</td><td>' + fmt(x.koin) + ' €</td></tr>';
+    if (x.elev || r.totals.elev) h += '<tr><td>Ανελκυστήρας</td><td>' + fmt(x.elev) + ' €</td></tr>';
+    if (heat) {
+      h += '<tr><td>Θέρμανση (ώρες)' + (x.hours ? ' · ' + lt(x.hours) + ' ώρες' : '') + '</td><td>' + fmt(x.heatHours) + ' €</td></tr>';
+      h += '<tr><td>Θέρμανση (πάγιο)</td><td>' + fmt(x.heatFixed) + ' €</td></tr>';
+    }
+    h += '<tr class="tot"><td>Σύνολο ενοίκου</td><td>' + fmt(x.tenant) + ' €</td></tr>';
+    h += '<tr><td>Ιδιοκτήτη</td><td>' + fmt(x.owner) + ' €</td></tr>';
+    h += '<tr class="grand"><td>Σύνολο</td><td>' + fmt(x.total) + ' €</td></tr>';
+    h += '</tbody></table></div>';
+    return h;
+  }
+
+  function unitText(m, r, x) {
+    var lines = [(bname() ? bname() + ' – ' : '') + 'Ειδοποιητήριο κοινοχρήστων – ' + m.title, x.code + (x.name ? ' ' + x.name : '')];
+    lines.push('Κοινόχρηστα: ' + fmt(x.koin) + ' €');
+    if (x.elev || r.totals.elev) lines.push('Ανελκυστήρας: ' + fmt(x.elev) + ' €');
+    if (r.hasHeating) {
+      lines.push('Θέρμανση (ώρες' + (x.hours ? ' ' + lt(x.hours) : '') + '): ' + fmt(x.heatHours) + ' €');
+      lines.push('Θέρμανση (πάγιο): ' + fmt(x.heatFixed) + ' €');
+    }
+    lines.push('Σύνολο ενοίκου: ' + fmt(x.tenant) + ' €');
+    lines.push('Ιδιοκτήτη: ' + fmt(x.owner) + ' €');
+    lines.push('Σύνολο: ' + fmt(x.total) + ' €');
+    return lines.join('\n');
+  }
+
+  function viewUnitSheets(m, unitId) {
+    var r = calc(m);
+    var rows = unitId ? r.rows.filter(function (x) { return x.id === unitId; }) : r.rows;
+    if (!rows.length) return go('#/m/' + m.id + '/issue');
+    setHeader(unitId ? 'Ειδοποιητήριο ' + rows[0].code : 'Ειδοποιητήρια', '#/m/' + m.id + '/results');
+    var html = '';
+    rows.forEach(function (x) { html += unitSheetHtml(m, r, x); });
+    html += '<div class="row no-print" style="margin-top:12px"><button class="btn pri" id="printBtn">Εκτύπωση / PDF</button><button class="btn" id="shareBtn">Κοινοποίηση</button></div>';
+    if (unitId) {
+      var idx = r.rows.indexOf(rows[0]);
+      html += '<div class="row no-print" style="margin-top:8px">';
+      if (idx > 0) html += '<button class="btn" id="prevU">‹ ' + esc(r.rows[idx - 1].code) + '</button>';
+      if (idx < r.rows.length - 1) html += '<button class="btn" id="nextU">' + esc(r.rows[idx + 1].code) + ' ›</button>';
+      html += '</div><div style="height:8px"></div><button class="btn block no-print" id="allBtn">Όλα τα ειδοποιητήρια</button>';
+    }
+    app.innerHTML = html;
+    document.getElementById('printBtn').onclick = function () { window.print(); };
+    document.getElementById('shareBtn').onclick = function () {
+      var text = rows.map(function (x) { return unitText(m, r, x); }).join('\n\n');
+      shareText('Ειδοποιητήριο – ' + m.title, text);
+    };
+    var pb = document.getElementById('prevU'), nb = document.getElementById('nextU'), ab = document.getElementById('allBtn');
+    if (pb) pb.onclick = function () { go('#/m/' + m.id + '/u/' + r.rows[r.rows.indexOf(rows[0]) - 1].id); };
+    if (nb) nb.onclick = function () { go('#/m/' + m.id + '/u/' + r.rows[r.rows.indexOf(rows[0]) + 1].id); };
+    if (ab) ab.onclick = function () { go('#/m/' + m.id + '/all'); };
   }
 
   // ---------- αντίγραφο ----------
@@ -420,12 +643,26 @@
           var d = JSON.parse(rd.result);
           if (!d || !Array.isArray(d.months) || !Array.isArray(d.apartments)) throw new Error('bad');
           if (!confirm('Να αντικατασταθούν οι μήνες που υπάρχουν τώρα με αυτούς του αρχείου (' + d.months.length + ' μήνες);')) return;
-          db = d; save(); toast('Η επαναφορά έγινε.'); go('#/');
+          db = normalize(d); save(); toast('Η επαναφορά έγινε.'); go('#/');
         } catch (err) { toast('Το αρχείο δεν είναι σωστό αντίγραφο.'); }
       };
       rd.readAsText(f);
     };
   }
+
+  // Σε στενή οθόνη ο πίνακας της έκδοσης μικραίνει ώστε να χωράει ολόκληρος (για φωτογραφία οθόνης).
+  function fitDocTables() {
+    Array.prototype.forEach.call(document.querySelectorAll('.doc .tablewrap'), function (w) {
+      var t = w.querySelector('table');
+      if (!t) return;
+      t.style.zoom = '';
+      if (t.scrollWidth > w.clientWidth + 1) t.style.zoom = String(Math.max(0.6, w.clientWidth / t.scrollWidth));
+    });
+  }
+  window.addEventListener('resize', fitDocTables);
+  window.addEventListener('beforeprint', function () {
+    Array.prototype.forEach.call(document.querySelectorAll('.doc table'), function (t) { t.style.zoom = ''; });
+  });
 
   render();
 
