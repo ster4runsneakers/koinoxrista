@@ -131,3 +131,12 @@ table.ledger{margin-top:10px;border-top:2px solid var(--line)}
 #collMonths{font-size:13px}
 #collMonths td:first-child,#collMonths th:first-child{white-space:normal;max-width:92px}
 #collMonths .btn.small{min-height:38px;padding:4px 8px;font-size:14px}
+.book-month{margin-bottom:14px}
+.book-month h3.bm{margin:0 0 8px;text-align:center;font-size:18px}
+.book-table td:first-child,.book-table th:first-child{white-space:normal}
+.book-table tr[data-person]{cursor:pointer}
+.stmt td.l{white-space:normal;text-align:left}
+@media print{
+ .book-month{page-break-after:always;break-after:page;border:0}
+ .book-month:last-of-type{page-break-after:auto;break-after:auto}
+}

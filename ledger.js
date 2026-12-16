@@ -1,52 +1,173 @@
-// Εισπράξεις και υπόλοιπα. Καθαροί υπολογισμοί, χωρίς αποθήκευση.
-// Κάθε μήνας: payments = [{ id, unitId, role: 'tenant'|'owner', amount, date, receiptNo }]
-// Υπόλοιπο = προηγούμενο υπόλοιπο + χρέωση μήνα − πληρωμές μήνα. Θετικό = οφειλή, αρνητικό = πίστωση.
+// Εισπράξεις, υπόλοιπα, Βιβλίο κοινοχρήστων και καρτέλες. Καθαροί υπολογισμοί, χωρίς αποθήκευση.
+// ΜΙΑ πηγή αλήθειας: buildBook() φτιάχνει μία χρονολογική λίστα κινήσεων ανά άτομο (μονάδα + ρόλος).
+// Κινήσεις:
+//  - χρέωση μήνα (από την έκδοση κοινοχρήστων)
+//  - πληρωμή μήνα: month.payments = [{ id, unitId, role, amount, date, receiptNo }]
+//  - έξτρα χρέωση / πίστωση: db.entries = [{ id, unitId, role, type: 'charge'|'credit', date, desc, amount, monthId }]
+//  - πληρωμή από καρτέλα: db.ledgerPayments = [{ id, unitId, role, amount, date, receiptNo, monthId }]
+// Κάθε έξτρα κίνηση ανήκει σε μια «περίοδο» (μήνα):
+//  1) αν έχει monthId που υπάρχει, σε εκείνον τον μήνα·
+//  2) αλλιώς στον μήνα με ίδιο μήνα/έτος με την ημερομηνία της·
+//  3) αλλιώς στον τελευταίο μήνα πριν από την ημερομηνία (ή στον πρώτο, αν είναι πριν από όλους).
+// Μέσα σε κάθε μήνα η σειρά είναι: χρέωση μήνα, έξτρα χρεώσεις/πιστώσεις, πληρωμές.
+// Υπόλοιπο = προηγούμενο + χρεώσεις − πιστώσεις − πληρωμές. Θετικό = οφειλή, αρνητικό = πίστωση.
 (function (root) {
   'use strict';
   var C = (typeof module !== 'undefined' && module.exports) ? require('./calc.js') : root.KoinCalc;
   var ROLES = ['tenant', 'owner'];
+  var GREEK_MONTHS = ['Ιανουάριος','Φεβρουάριος','Μάρτιος','Απρίλιος','Μάιος','Ιούνιος','Ιούλιος','Αύγουστος','Σεπτέμβριος','Οκτώβριος','Νοέμβριος','Δεκέμβριος'];
 
   function r2(x) { return C.round2(x); }
+  function roleOf(x) { return x.role === 'owner' ? 'owner' : 'tenant'; }
+
+  function titleKey(title) {
+    var p = String(title || '').trim().split(/\s+/);
+    var mi = GREEK_MONTHS.indexOf(p[0]);
+    var y = parseInt(p[p.length - 1], 10);
+    return (mi >= 0 && isFinite(y)) ? y * 12 + mi : null;
+  }
+  function dateKey(iso) {
+    var p = String(iso || '').split('-');
+    var y = parseInt(p[0], 10), m = parseInt(p[1], 10);
+    return (isFinite(y) && isFinite(m)) ? y * 12 + (m - 1) : null;
+  }
 
   function paymentsOf(month, unitId, role) {
     return (month.payments || []).filter(function (p) {
-      return p.unitId === unitId && (p.role || 'tenant') === role;
+      return p.unitId === unitId && roleOf(p) === role;
     });
   }
 
-  // monthsChrono: μήνες από τον παλαιότερο στον νεότερο.
-  // Επιστρέφει { byMonth: {monthId: {unitId: {tenant:{...}, owner:{...}}}}, order: [monthId] }
-  function ledger(monthsChrono, apartments) {
-    var bal = {}; // unitId -> role -> υπόλοιπο
-    var byMonth = {};
-    apartments.forEach(function (a) { bal[a.id] = { tenant: 0, owner: 0 }; });
-    monthsChrono.forEach(function (m) {
-      var res = C.calculate(m, apartments);
-      var out = {};
-      res.rows.forEach(function (row, i) {
-        var a = apartments[i];
-        var u = {};
-        ROLES.forEach(function (role) {
-          var prev = bal[a.id] ? bal[a.id][role] : 0;
-          var charge = role === 'tenant' ? row.tenant : row.owner;
-          var pays = paymentsOf(m, a.id, role);
-          var paid = r2(pays.reduce(function (s, p) { return s + C.num(p.amount); }, 0));
-          var due = r2(prev + charge);
-          var rest = r2(due - paid);
-          u[role] = { prev: r2(prev), charge: r2(charge), due: due, paid: paid, balance: rest, payments: pays, status: statusOf(due, paid, rest) };
-          if (!bal[a.id]) bal[a.id] = { tenant: 0, owner: 0 };
-          bal[a.id][role] = rest;
-        });
-        u.prev = r2(u.tenant.prev + u.owner.prev);
-        u.charge = r2(u.tenant.charge + u.owner.charge);
-        u.due = r2(u.tenant.due + u.owner.due);
-        u.paid = r2(u.tenant.paid + u.owner.paid);
-        u.balance = r2(u.tenant.balance + u.owner.balance);
-        out[a.id] = u;
+  // data = { months (χρονολογικά), apartments, entries, ledgerPayments }
+  function buildBook(data) {
+    var months = data.months || [];
+    var apartments = data.apartments || [];
+    var extras = [];
+    (data.entries || []).forEach(function (e) { extras.push({ kind: e.type === 'credit' ? 'credit' : 'charge', src: e }); });
+    (data.ledgerPayments || []).forEach(function (p) { extras.push({ kind: 'payment', src: p }); });
+
+    var monthIds = {};
+    months.forEach(function (m, i) { monthIds[m.id] = i; });
+    var keys = months.map(function (m) { return titleKey(m.title); });
+
+    function periodOf(x) {
+      if (!months.length) return -1;
+      if (x.monthId && monthIds[x.monthId] != null) return monthIds[x.monthId];
+      var dk = dateKey(x.date);
+      if (dk == null) return months.length - 1;
+      for (var i = 0; i < months.length; i++) if (keys[i] === dk) return i;
+      var best = -1;
+      for (var j = 0; j < months.length; j++) if (keys[j] != null && keys[j] < dk) best = j;
+      return best >= 0 ? best : 0;
+    }
+
+    // buckets[period] = extras
+    var buckets = months.map(function () { return []; });
+    var orphans = [];
+    extras.forEach(function (x) {
+      var pi = periodOf(x.src);
+      if (pi < 0) orphans.push(x); else buckets[pi].push(x);
+    });
+
+    var persons = [];
+    apartments.forEach(function (a) {
+      ROLES.forEach(function (role) { persons.push({ key: a.id + '|' + role, unitId: a.id, code: a.code, role: role, apt: a }); });
+    });
+
+    var bal = {};
+    persons.forEach(function (p) { bal[p.key] = 0; });
+
+    function extrasFor(list, person, kinds) {
+      return list.filter(function (x) {
+        return x.src.unitId === person.unitId && roleOf(x.src) === person.role && kinds.indexOf(x.kind) >= 0;
+      }).sort(function (a, b) {
+        var d = String(a.src.date || '').localeCompare(String(b.src.date || ''));
+        return d || String(a.src.createdAt || '').localeCompare(String(b.src.createdAt || ''));
       });
+    }
+
+    var periods = [];
+    var byMonth = {};
+    var lines = {}; // person key -> [{...}]
+    persons.forEach(function (p) { lines[p.key] = []; });
+
+    function pushLine(person, line) {
+      var k = person.key;
+      bal[k] = r2(bal[k] + (line.charge || 0) - (line.credit || 0));
+      line.balance = bal[k];
+      lines[k].push(line);
+    }
+
+    // Κινήσεις πριν από κάθε μήνα (όταν δεν υπάρχει κανένας μήνας)
+    months.forEach(function (m, pi) {
+      var res = C.calculate(m, apartments);
+      var rows = [];
+      var out = {};
+      persons.forEach(function (person) {
+        var idx = apartments.indexOf(person.apt);
+        var calcRow = res.rows[idx];
+        var prev = bal[person.key];
+        var issue = person.role === 'tenant' ? calcRow.tenant : calcRow.owner;
+        pushLine(person, { type: 'issue', monthId: m.id, period: pi, date: '', desc: 'Κοινόχρηστα ' + m.title, charge: r2(issue), credit: 0 });
+        var ex = extrasFor(buckets[pi], person, ['charge', 'credit']);
+        ex.forEach(function (x) {
+          var amt = r2(C.num(x.src.amount));
+          pushLine(person, { type: x.kind, monthId: m.id, period: pi, date: x.src.date || '', desc: x.src.desc || (x.kind === 'credit' ? 'Πίστωση' : 'Χρέωση'), charge: x.kind === 'charge' ? amt : 0, credit: x.kind === 'credit' ? amt : 0, ref: x.src });
+        });
+        var pays = paymentsOf(m, person.unitId, person.role).map(function (p) { return { kind: 'payment', src: p, inMonth: true }; })
+          .concat(extrasFor(buckets[pi], person, ['payment']));
+        pays.forEach(function (x) {
+          pushLine(person, { type: 'payment', monthId: m.id, period: pi, date: x.src.date || '', desc: 'Πληρωμή' + (x.src.receiptNo ? ' (απόδ. Νο ' + x.src.receiptNo + ')' : ''), charge: 0, credit: r2(C.num(x.src.amount)), ref: x.src, paymentId: x.src.id });
+        });
+        var extraCharges = r2(ex.filter(function (x) { return x.kind === 'charge'; }).reduce(function (s, x) { return s + C.num(x.src.amount); }, 0));
+        var credits = r2(ex.filter(function (x) { return x.kind === 'credit'; }).reduce(function (s, x) { return s + C.num(x.src.amount); }, 0));
+        var paid = r2(pays.reduce(function (s, x) { return s + C.num(x.src.amount); }, 0));
+        var charges = r2(issue + extraCharges);
+        var newCredits = r2(paid + credits);
+        var rest = bal[person.key];
+        var due = r2(prev + charges);
+        var row = {
+          person: person, unitId: person.unitId, code: person.code, role: person.role,
+          prev: r2(prev), issue: r2(issue), extraCharges: extraCharges, charges: charges,
+          credits: credits, paid: paid, newCredits: newCredits,
+          due: due, balance: r2(rest),
+          payments: pays.map(function (x) { return x.src; }),
+          extras: ex.map(function (x) { return x.src; }),
+          status: statusOf(due, newCredits, rest)
+        };
+        row.charge = row.issue; // παλιό όνομα πεδίου
+        rows.push(row);
+        if (!out[person.unitId]) out[person.unitId] = {};
+        out[person.unitId][person.role] = row;
+      });
+      Object.keys(out).forEach(function (uid) {
+        var u = out[uid];
+        ['prev', 'issue', 'charges', 'credits', 'paid', 'newCredits', 'due', 'balance'].forEach(function (k) {
+          u[k] = r2((u.tenant ? u.tenant[k] : 0) + (u.owner ? u.owner[k] : 0));
+        });
+      });
+      var tot = {};
+      ['prev', 'issue', 'extraCharges', 'charges', 'credits', 'paid', 'newCredits', 'balance'].forEach(function (k) {
+        tot[k] = r2(rows.reduce(function (s, x) { return s + x[k]; }, 0));
+      });
+      periods.push({ month: m, rows: rows, totals: tot });
       byMonth[m.id] = out;
     });
-    return { byMonth: byMonth, order: monthsChrono.map(function (m) { return m.id; }), final: bal };
+
+    var current = {};
+    persons.forEach(function (p) { current[p.key] = bal[p.key]; });
+    return { periods: periods, byMonth: byMonth, persons: persons, lines: lines, current: current, orphans: orphans, order: months.map(function (m) { return m.id; }) };
+  }
+
+  // Συμβατό API: ledger(monthsChrono, apartments, data)
+  function ledger(monthsChrono, apartments, data) {
+    data = data || {};
+    var B = buildBook({ months: monthsChrono, apartments: apartments, entries: data.entries, ledgerPayments: data.ledgerPayments });
+    var final = {};
+    apartments.forEach(function (a) {
+      final[a.id] = { tenant: B.current[a.id + '|tenant'] || 0, owner: B.current[a.id + '|owner'] || 0 };
+    });
+    return { byMonth: B.byMonth, order: B.order, final: final, book: B };
   }
 
   function statusOf(due, paid, rest) {
@@ -56,45 +177,68 @@
   }
   var STATUS_LABEL = { paid: 'Εξοφλημένο', partial: 'Μερικώς', unpaid: 'Απλήρωτο', credit: 'Πίστωση' };
 
-  // Σύνολα ανά μονάδα/ρόλο και για όλη την πολυκατοικία, για όλους τους μήνες.
-  function totals(monthsChrono, apartments) {
-    var L = ledger(monthsChrono, apartments);
+  // Σύνολα ανά μονάδα/ρόλο και για όλη την πολυκατοικία.
+  function totals(monthsChrono, apartments, data) {
+    var L = ledger(monthsChrono, apartments, data);
+    var B = L.book;
     var units = apartments.map(function (a) {
       var u = { id: a.id, code: a.code };
       ROLES.forEach(function (role) {
-        var charged = 0, collected = 0, last = 0;
-        monthsChrono.forEach(function (m) {
-          var x = L.byMonth[m.id][a.id];
+        var issue = 0, extra = 0, credits = 0, collected = 0;
+        B.periods.forEach(function (per) {
+          var x = per.rows.filter(function (rw) { return rw.unitId === a.id && rw.role === role; })[0];
           if (!x) return;
-          charged += x[role].charge;
-          collected += x[role].paid;
-          last = x[role].balance;
+          issue += x.issue; extra += x.extraCharges; credits += x.credits; collected += x.paid;
         });
-        u[role] = { charged: r2(charged), collected: r2(collected), owed: r2(last) };
+        u[role] = {
+          issue: r2(issue), extra: r2(extra), charged: r2(issue + extra), credits: r2(credits),
+          collected: r2(collected), owed: r2(B.current[a.id + '|' + role] || 0)
+        };
       });
       u.all = {
+        issue: r2(u.tenant.issue + u.owner.issue),
+        extra: r2(u.tenant.extra + u.owner.extra),
         charged: r2(u.tenant.charged + u.owner.charged),
+        credits: r2(u.tenant.credits + u.owner.credits),
         collected: r2(u.tenant.collected + u.owner.collected),
         owed: r2(u.tenant.owed + u.owner.owed)
       };
       return u;
     });
-    var building = { charged: 0, collected: 0, owed: 0 };
+    var building = { issue: 0, extra: 0, charged: 0, credits: 0, collected: 0, owed: 0 };
     units.forEach(function (u) {
-      building.charged += u.all.charged; building.collected += u.all.collected; building.owed += u.all.owed;
+      Object.keys(building).forEach(function (k) { building[k] += u.all[k]; });
     });
     Object.keys(building).forEach(function (k) { building[k] = r2(building[k]); });
-    var months = monthsChrono.map(function (m) {
-      var s = { id: m.id, title: m.title, charged: 0, due: 0, collected: 0, balance: 0 };
-      apartments.forEach(function (a) {
-        var x = L.byMonth[m.id][a.id];
-        if (!x) return;
-        s.charged += x.charge; s.due += x.due; s.collected += x.paid; s.balance += x.balance;
-      });
-      ['charged', 'due', 'collected', 'balance'].forEach(function (k) { s[k] = r2(s[k]); });
-      return s;
+    var months = B.periods.map(function (per) {
+      var t = per.totals;
+      return { id: per.month.id, title: per.month.title, charged: t.charges, extra: t.extraCharges, credits: t.credits, due: r2(t.prev + t.charges), collected: t.paid, newCredits: t.newCredits, balance: t.balance };
     });
     return { units: units, building: building, months: months, ledger: L };
+  }
+
+  // Καρτέλα ενός ατόμου: κινήσεις με υπόλοιπο + σύνολα.
+  function personStatement(book, unitId, role) {
+    var key = unitId + '|' + (role === 'owner' ? 'owner' : 'tenant');
+    var ls = book.lines[key] || [];
+    var t = { charges: 0, credits: 0, payments: 0 };
+    ls.forEach(function (l) {
+      if (l.type === 'issue' || l.type === 'charge') t.charges += l.charge;
+      else if (l.type === 'credit') t.credits += l.credit;
+      else if (l.type === 'payment') t.payments += l.credit;
+    });
+    t.charges = r2(t.charges); t.credits = r2(t.credits); t.payments = r2(t.payments);
+    t.balance = r2(book.current[key] || 0);
+    return { lines: ls, totals: t };
+  }
+
+  // Υπόλοιπο ατόμου αμέσως μετά από μια πληρωμή (για την απόδειξη).
+  function balanceAfterPayment(book, unitId, role, paymentId) {
+    var st = personStatement(book, unitId, role);
+    for (var i = 0; i < st.lines.length; i++) {
+      if (st.lines[i].type === 'payment' && st.lines[i].paymentId === paymentId) return st.lines[i].balance;
+    }
+    return st.totals.balance;
   }
 
   function nextReceiptNo(months, current) {
@@ -102,10 +246,14 @@
     months.forEach(function (m) {
       (m.payments || []).forEach(function (p) { if (C.num(p.receiptNo) > max) max = C.num(p.receiptNo); });
     });
-    return Math.max(max, C.num(current) || 0) + 1 > max ? max + 1 : max + 1;
+    return max + 1;
   }
 
-  var api = { ledger: ledger, totals: totals, statusOf: statusOf, STATUS_LABEL: STATUS_LABEL, nextReceiptNo: nextReceiptNo, paymentsOf: paymentsOf };
+  var api = {
+    buildBook: buildBook, ledger: ledger, totals: totals, personStatement: personStatement,
+    balanceAfterPayment: balanceAfterPayment, statusOf: statusOf, STATUS_LABEL: STATUS_LABEL,
+    nextReceiptNo: nextReceiptNo, paymentsOf: paymentsOf, titleKey: titleKey
+  };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.KoinLedger = api;
 })(typeof self !== 'undefined' ? self : this);
