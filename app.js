@@ -577,7 +577,7 @@
     var heat = r.hasHeating;
     var anyOwner = r.rows.some(function (x) { return x.owner !== 0; });
     var anyName = r.rows.some(function (x) { return x.name; });
-    var LM = ledgerFor(m);
+    // Η συνολική έκδοση δείχνει ΜΟΝΟ τον μήνα — χωρίς υπόλοιπα/οφειλές/πληρωμές.
     var html = '<div class="doc" id="issueDoc">';
     html += '<div class="doc-head">' + (bname() ? '<div class="bn">' + esc(bname()) + '</div>' : '') + '<h2>Έκδοση κοινοχρήστων – ' + esc(m.title) + '</h2></div>';
     html += '<h3>Δαπάνες</h3>' + expensesBlock(m, r);
@@ -587,18 +587,14 @@
     html += '<th>Κοινόχρηστα</th>';
     if (r.totals.elev) html += '<th>Ανελκυστήρας</th>';
     if (heat) html += '<th>Θέρμανση (ώρες)</th><th>Θέρμανση (πάγιο)</th>';
-    html += '<th>Σύνολο ενοίκου</th><th>Ιδιοκτήτη</th><th>Γενικό σύνολο</th><th>Προηγ. υπόλοιπο</th><th>Σύνολο πληρωτέο</th><th>Πληρωμένα</th><th>Υπόλοιπο</th></tr></thead><tbody>';
-    var LS = { prev: 0, due: 0, paid: 0, balance: 0 };
+    html += '<th>Σύνολο ενοίκου</th><th>Ιδιοκτήτη</th><th>Σύνολο μήνα</th></tr></thead><tbody>';
     r.rows.forEach(function (x) {
       html += '<tr data-code="' + esc(x.code) + '"><td>' + esc(x.code) + (x.name ? '<small class="sub-nm">' + esc(x.name) + '</small>' : '') + '</td>';
       if (heat) html += '<td>' + hrs(x.hours) + '</td>';
       html += '<td>' + fmt(x.koin) + '</td>';
       if (r.totals.elev) html += '<td>' + fmt(x.elev) + '</td>';
       if (heat) html += '<td>' + fmt(x.heatHours) + '</td><td>' + fmt(x.heatFixed) + '</td>';
-      html += '<td>' + fmt(x.tenant) + '</td><td>' + fmt(x.owner) + '</td><td class="big">' + fmt(x.total) + '</td>';
-      var lu = LM[x.id];
-      if (lu) { ['prev', 'due', 'paid', 'balance'].forEach(function (kk) { LS[kk] += lu[kk]; }); }
-      html += '<td>' + fmt(lu ? lu.prev : 0) + '</td><td>' + fmt(lu ? lu.due : x.total) + '</td><td>' + fmt(lu ? lu.paid : 0) + '</td><td>' + fmt(lu ? lu.balance : x.total) + '</td></tr>';
+      html += '<td>' + fmt(x.tenant) + '</td><td>' + fmt(x.owner) + '</td><td class="big">' + fmt(x.total) + '</td></tr>';
     });
     var t = r.totals;
     html += '<tr class="tot"><td>ΣΥΝΟΛΟ</td>';
@@ -606,9 +602,8 @@
     html += '<td>' + fmt(t.koin) + '</td>';
     if (t.elev) html += '<td>' + fmt(t.elev) + '</td>';
     if (heat) html += '<td>' + fmt(t.heatHours) + '</td><td>' + fmt(t.heatFixed) + '</td>';
-    html += '<td>' + fmt(t.tenant) + '</td><td>' + fmt(t.owner) + '</td><td>' + fmt(t.total) + '</td>';
-    html += '<td>' + fmt(LS.prev) + '</td><td>' + fmt(LS.due) + '</td><td>' + fmt(LS.paid) + '</td><td>' + fmt(LS.balance) + '</td></tr></tbody></table></div>';
-    html += '<p class="hint">Ποσά σε €. Αρνητικό προηγούμενο υπόλοιπο = πίστωση.</p></div>';
+    html += '<td>' + fmt(t.tenant) + '</td><td>' + fmt(t.owner) + '</td><td>' + fmt(t.total) + '</td></tr></tbody></table></div>';
+    html += '<p class="hint">Ποσά σε €.</p></div>';
     html += '<div class="row no-print" style="margin-top:12px"><button class="btn pri" id="printBtn">Εκτύπωση / PDF</button><button class="btn" id="shareBtn">Κοινοποίηση</button></div>';
     html += '<div class="no-print" style="margin-top:12px"><label for="unitSel">Ειδοποιητήριο για:</label><div class="row"><select id="unitSel">';
     r.rows.forEach(function (x) { html += '<option value="' + esc(x.id) + '">' + esc(x.code) + (x.name ? ' – ' + esc(x.name) : '') + '</option>'; });
