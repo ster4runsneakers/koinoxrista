@@ -1,7 +1,7 @@
 const assert = require('assert');
 const C = require('../calc.js');
 const L = require('../ledger.js');
-const apts = C.DEFAULT_APARTMENTS.map((a, i) => Object.assign({ id: 'u' + i }, a));
+const apts = C.DEFAULT_APARTMENTS.map((a, i) => Object.assign({ id: 'u' + i, rented: true }, a));
 const A1 = 'u0', A2 = 'u1';
 
 // Μάιος 2026: Α1 25,65 · Α2 27,98

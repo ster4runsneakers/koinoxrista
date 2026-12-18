@@ -24,7 +24,7 @@
   function normalize(d) {
     if (typeof d.buildingName !== 'string') d.buildingName = '';
     if (typeof d.managerName !== 'string') d.managerName = '';
-    d.schemaVersion = 4;
+    d.schemaVersion = 5;
     if (!Array.isArray(d.entries)) d.entries = [];
     if (!Array.isArray(d.ledgerPayments)) d.ledgerPayments = [];
     d.entries.forEach(function (e) {
@@ -35,14 +35,21 @@
     d.ledgerPayments.forEach(function (p) {
       if (!p.id) p.id = 'lp-' + uid();
       if (p.role !== 'owner') p.role = 'tenant';
-    }); // μορφή δεδομένων έτοιμη για μελλοντικό συγχρονισμό (σταθερά id, updatedAt)
+    });
     d.apartments.forEach(function (a) {
       if (!a.id) a.id = 'u-' + uid();
       if (typeof a.name !== 'string') a.name = '';
-      // Το υπάρχον «όνομα» γίνεται όνομα ενοίκου· νέο προαιρετικό όνομα ιδιοκτήτη.
       if (typeof a.ownerName !== 'string') a.ownerName = '';
+      a.rented = Boolean(a.rented);
     });
     d.months.forEach(function (m) {
+      m.locked = Boolean(m.locked);
+      m.expenses = Array.isArray(m.expenses) ? m.expenses : [];
+      m.expenses.forEach(function (x) {
+        var nx = C.normalizeExpense(x);
+        x.cat = nx.cat;
+        x.payer = nx.payer;
+      });
       m.hours = m.hours || {};
       d.apartments.forEach(function (a) {
         if (m.hours[a.id] == null && a.code != null && m.hours[a.code] != null && m.hours[a.code] !== '') {
@@ -55,6 +62,13 @@
         if (!p.id) p.id = 'p-' + uid();
         if (p.role !== 'owner') p.role = 'tenant';
       });
+    });
+    if (!d.cashbox || typeof d.cashbox !== 'object') d.cashbox = { openingBalance: 0, outflows: [] };
+    d.cashbox.openingBalance = C.num(d.cashbox.openingBalance);
+    if (!Array.isArray(d.cashbox.outflows)) d.cashbox.outflows = [];
+    d.cashbox.outflows.forEach(function (o) {
+      if (!o.id) o.id = 'cb-' + uid();
+      if (!o.cat) o.cat = LG.CASHBOX_CATS[LG.CASHBOX_CATS.length - 1];
     });
     // Αριθμοί αποδείξεων: όσοι λείπουν παίρνουν τον επόμενο ελεύθερο, με χρονολογική σειρά μηνών.
     var maxNo = 0;
@@ -184,6 +198,8 @@
     if (parts[0] === 'settings') return viewSettings();
     if (parts[0] === 'backup') return viewBackup();
     if (parts[0] === 'collections') return viewCollections();
+    if (parts[0] === 'cashbox') return viewCashbox();
+    if (parts[0] === 'annual') return viewAnnual(parts[1] ? Number(parts[1]) : null);
     if (parts[0] === 'pay' && parts[1]) { var pm = findMonth(parts[1]); if (!pm) return go('#/'); return viewPayments(pm); }
     if (parts[0] === 'receipt' && parts[1]) return viewReceipt(parts[1]);
     if (parts[0] === 'book') return viewBook();
@@ -194,41 +210,125 @@
     return viewList();
   }
 
-  // ---------- λίστα μηνών ----------
+  function toggleLock(m) {
+    m.locked = !m.locked;
+    save();
+    toast(m.locked ? 'Ο μήνας κλειδώθηκε.' : 'Ο μήνας ξεκλειδώθηκε.');
+    render();
+  }
+
+  // ---------- αρχική / πίνακας ελέγχου & λίστα μηνών ----------
   function viewList() {
     setHeader('Κοινόχρηστα', null);
     var ms = sortedMonths();
-    var html = '<div class="actions-bar"><button class="btn pri" id="newBtn">+ Νέος μήνας</button><button class="btn" id="collBtn">Εισπράξεις / Σύνολα</button><button class="btn" id="bookBtn">Βιβλίο κοινοχρήστων</button><button class="btn" id="personsBtn0">Καρτέλες ανά άτομο</button></div>';
+    var B = bookAll();
+    var cb = LG.cashboxSummary(db);
+    var pending = [];
+    var pendingTotal = 0;
+    B.persons.forEach(function (p) {
+      var bal = C.round2(B.current[p.key] || 0);
+      if (bal > 0.004) {
+        pending.push({ p: p, bal: bal });
+        pendingTotal += bal;
+      }
+    });
+    pendingTotal = C.round2(pendingTotal);
+
+    var oilStockText = '—';
+    for (var oi = 0; oi < ms.length; oi++) {
+      if (ms[oi].oilMode === 'stock' && ms[oi].stock && ms[oi].stock.end !== '' && ms[oi].stock.end != null) {
+        oilStockText = lt(C.num(ms[oi].stock.end)) + ' λίτρα';
+        break;
+      }
+    }
+
+    var html = '<div class="dash-kpis">' +
+      '<div class="dash-kpi' + (pendingTotal > 0.004 ? ' warn-kpi' : '') + '"><span>Εκκρεμή προς είσπραξη</span><b>' + fmt(pendingTotal) + ' €</b></div>' +
+      '<button type="button" class="dash-kpi click-kpi" id="kpiCashbox"><span>Υπόλοιπο ταμείου</span><b>' + fmt(cb.balance) + ' €</b></button>' +
+      '<div class="dash-kpi"><span>Απόθεμα πετρελαίου</span><b>' + esc(oilStockText) + '</b></div>' +
+      '</div>';
+
+    if (ms.length || pending.length) {
+      html += '<div class="card"><h2>Εκκρεμούν πληρωμές</h2>';
+      if (!pending.length) {
+        html += '<div class="all-paid">✓ Όλοι είναι εξοφλημένοι!</div>';
+      } else {
+        html += '<div class="pending-list">';
+        pending.forEach(function (item) {
+          var p = item.p;
+          var nm = personName(p.apt, p.role);
+          var sub = p.rented ? (ROLE_LABEL[p.role] + (nm ? ' · ' + nm : '')) : (nm || 'Ιδιοκτήτης');
+          html += '<div class="pending-row" data-pending="' + esc(p.key) + '"><div class="pending-who"><b>' + esc(p.code) + '</b><small>' + esc(sub) + '</small></div>' +
+            '<div class="pending-right"><span class="pending-amt">' + fmt(item.bal) + ' €</span>' +
+            '<button class="btn xs pri" data-qsettle="' + esc(p.unitId + '|' + p.role + '|' + item.bal) + '">Εξοφλήθηκε</button>' +
+            '<button class="btn xs" data-go="#/person/' + esc(encodeURIComponent(p.unitId)) + '/' + esc(p.role) + '">Καρτέλα</button></div></div>';
+        });
+        html += '</div>';
+      }
+      html += '</div>';
+    }
+
+    html += '<div class="actions-bar"><button class="btn pri" id="newBtn">+ Νέος μήνας</button><button class="btn" id="cbBtn">Ταμείο</button><button class="btn" id="collBtn">Εισπράξεις / Σύνολα</button><button class="btn" id="bookBtn">Βιβλίο κοινοχρήστων</button><button class="btn" id="personsBtn0">Καρτέλες</button><button class="btn" id="annBtn">Ετήσιος απολογισμός</button></div>';
     if (!ms.length) html += '<div class="card"><p>Δεν υπάρχει ακόμα κανένας μήνας.</p><p class="muted">Πάτα «Νέος μήνας» για να ξεκινήσεις.</p></div>';
     html += '<div class="month-list">';
     ms.forEach(function (m) {
       var r = calc(m);
-      html += '<button class="month" data-id="' + esc(m.id) + '"><span class="nm">' + esc(m.title) + '</span><span class="amt">' + fmt(r.totals.total) + ' €</span><span>›</span></button>';
+      html += '<button class="month" data-id="' + esc(m.id) + '"><span class="nm">' + (m.locked ? '🔒 ' : '') + esc(m.title) + '</span><span class="amt">' + fmt(r.totals.total) + ' €</span><span>›</span></button>';
     });
     html += '</div>';
     if (ms.length) {
       html += '<div class="tablewrap desk-only months-table"><table class="xl"><thead><tr><th>Μήνας</th><th>Δαπάνες (χωρίς θέρμανση)</th><th>Πετρέλαιο</th><th>Σύνολο μήνα</th><th></th></tr></thead><tbody>';
       ms.forEach(function (m) {
         var r = calc(m);
-        html += '<tr data-id="' + esc(m.id) + '"><td>' + esc(m.title) + '</td><td>' + fmt(r.expensesTotal) + '</td><td>' + fmt(r.oil) + '</td><td class="big">' + fmt(r.totals.total) + '</td><td class="acts"><button class="btn xs" data-go="#/m/' + esc(m.id) + '">Άνοιγμα</button> <button class="btn xs" data-go="#/m/' + esc(m.id) + '/results">Αποτελέσματα</button> <button class="btn xs" data-go="#/pay/' + esc(m.id) + '">Εισπράξεις</button></td></tr>';
+        var lockBadge = m.locked ? '<span class="lock-badge">🔒 Κλειδωμένος</span>' : '';
+        html += '<tr data-id="' + esc(m.id) + '"><td>' + esc(m.title) + lockBadge + '</td><td>' + fmt(r.expensesTotal) + '</td><td>' + fmt(r.oil) + '</td><td class="big">' + fmt(r.totals.total) + '</td><td class="acts"><button class="btn xs" data-go="#/m/' + esc(m.id) + '">Άνοιγμα</button> <button class="btn xs" data-go="#/m/' + esc(m.id) + '/results">Αποτελέσματα</button> <button class="btn xs" data-go="#/pay/' + esc(m.id) + '">Εισπράξεις</button> <button class="btn xs" data-lock="' + esc(m.id) + '">' + (m.locked ? '🔓 Ξεκλείδωμα' : '🔒 Κλείδωμα') + '</button></td></tr>';
       });
       html += '</tbody></table></div>';
     }
-    html += '<div class="card" style="margin-top:14px"><h2>Αντίγραφο ασφαλείας</h2><p class="muted">Οι μήνες μένουν μόνο σε αυτό το κινητό. Κράτα ένα αντίγραφο σε αρχείο για να μη χαθούν.</p><button class="btn block" id="bkBtn">Αντίγραφο ασφαλείας / Επαναφορά</button></div>';
+    html += '<div class="card" style="margin-top:14px"><h2>Αντίγραφο ασφαλείας</h2><p class="muted">Κράτα ένα αντίγραφο σε αρχείο για έξτρα σιγουριά.</p><button class="btn block" id="bkBtn">Αντίγραφο ασφαλείας / Επαναφορά</button></div>';
     app.innerHTML = html;
+    document.getElementById('kpiCashbox').onclick = function () { go('#/cashbox'); };
     document.getElementById('newBtn').onclick = function () { go('#/new'); };
+    document.getElementById('cbBtn').onclick = function () { go('#/cashbox'); };
     document.getElementById('collBtn').onclick = function () { go('#/collections'); };
     document.getElementById('bookBtn').onclick = function () { go('#/book'); };
     document.getElementById('personsBtn0').onclick = function () { go('#/persons'); };
+    document.getElementById('annBtn').onclick = function () { go('#/annual'); };
+    document.getElementById('bkBtn').onclick = function () { go('#/backup'); };
+    Array.prototype.forEach.call(app.querySelectorAll('.month'), function (b) {
+      b.onclick = function () { go('#/m/' + b.getAttribute('data-id')); };
+    });
     Array.prototype.forEach.call(app.querySelectorAll('.months-table tr[data-id]'), function (tr) {
-      tr.onclick = function () { go('#/m/' + tr.getAttribute('data-id')); };
+      tr.onclick = function (ev) { if (ev.target.closest('button')) return; go('#/m/' + tr.getAttribute('data-id') + '/results'); };
     });
     Array.prototype.forEach.call(app.querySelectorAll('[data-go]'), function (b) {
       b.onclick = function (ev) { ev.stopPropagation(); go(b.getAttribute('data-go')); };
     });
-    document.getElementById('bkBtn').onclick = function () { go('#/backup'); };
-    Array.prototype.forEach.call(app.querySelectorAll('.month'), function (b) {
-      b.onclick = function () { go('#/m/' + b.getAttribute('data-id')); };
+    Array.prototype.forEach.call(app.querySelectorAll('[data-lock]'), function (b) {
+      b.onclick = function (ev) {
+        ev.stopPropagation();
+        var m = findMonth(b.getAttribute('data-lock'));
+        if (m) toggleLock(m);
+      };
+    });
+    Array.prototype.forEach.call(app.querySelectorAll('[data-qsettle]'), function (b) {
+      b.onclick = function () {
+        var pr = b.getAttribute('data-qsettle').split('|');
+        var unitId = pr[0], role = pr[1], bal = C.num(pr[2]);
+        if (!(bal > 0.004)) return;
+        var target = latestMonth();
+        if (target) {
+          var p = addPayment(target, unitId, role, bal, todayIso(), '');
+          go('#/receipt/' + p.id);
+        } else {
+          var lp = { id: 'lp-' + uid(), unitId: unitId, role: role, amount: bal, date: todayIso(), monthId: '', comment: '', receiptNo: db.nextReceiptNo || 1, createdAt: new Date().toISOString() };
+          db.nextReceiptNo = (db.nextReceiptNo || 1) + 1;
+          db.ledgerPayments = db.ledgerPayments || [];
+          db.ledgerPayments.push(lp);
+          save();
+          go('#/receipt/' + lp.id);
+        }
+      };
     });
   }
 
@@ -246,11 +346,14 @@
     document.getElementById('cancel').onclick = function () { go('#/'); };
     document.getElementById('create').onclick = function () {
       var title = document.getElementById('nt').value.trim() || nextTitle();
-      var m = { id: uid(), title: title, created: Date.now(), expenses: [], oilMode: 'direct', oil: '', stock: { start: '', bought: '', price: '', end: '' }, hours: {} };
+      var m = { id: uid(), title: title, created: Date.now(), locked: false, expenses: [], oilMode: 'direct', oil: '', stock: { start: '', bought: '', price: '', end: '' }, hours: {} };
       var dup = document.getElementById('dup');
       var p = prevOf(m) || prev;
       if (dup && dup.checked && p) {
-        m.expenses = (p.expenses || []).map(function (x) { return { desc: x.desc, amount: x.amount, cat: x.cat }; });
+        m.expenses = (p.expenses || []).map(function (x) {
+          var nx = C.normalizeExpense(x);
+          return { desc: x.desc, amount: x.amount, cat: nx.cat, payer: nx.payer };
+        });
       }
       if (p && p.oilMode === 'stock' && p.stock) {
         m.oilMode = 'stock';
@@ -268,47 +371,58 @@
     m.expenses = m.expenses || [];
     m.stock = m.stock || { start: '', bought: '', price: '', end: '' };
     m.hours = m.hours || {};
+    var locked = !!m.locked;
+    var dis = locked ? ' disabled' : '';
     var html = '';
-    html += '<div class="card"><label for="mtitle">Όνομα μήνα</label><input id="mtitle" value="' + esc(m.title) + '"></div>';
+    if (locked) {
+      html += '<div class="lock-banner"><span>🔒 Ο μήνας είναι κλειδωμένος — πάτα «Ξεκλείδωμα» για αλλαγές.</span><button class="btn small" id="unlockTopBtn">🔓 Ξεκλείδωμα</button></div>';
+    }
+    html += '<div class="card"><label for="mtitle">Όνομα μήνα</label><input id="mtitle" value="' + esc(m.title) + '"' + dis + '></div>';
 
-    html += '<div class="card"><h2>Δαπάνες</h2><div class="exp-head desk-only"><span>#</span><span>Δαπάνη</span><span>Ποσό (€)</span><span>Κατηγορία</span><span></span></div><div id="exps">';
-    m.expenses.forEach(function (x, i) { html += expenseHtml(x, i); });
-    html += '</div><button class="btn block" id="addExp">+ Προσθήκη δαπάνης</button><p class="hint" id="expTot"></p></div>';
+    html += '<div class="card"><h2>Δαπάνες</h2><div class="exp-head desk-only"><span>#</span><span>Δαπάνη</span><span>Ποσό (€)</span><span>Χιλιοστά</span><span>Χρέωση σε</span><span></span></div><div id="exps">';
+    m.expenses.forEach(function (x, i) { html += expenseHtml(x, i, locked); });
+    html += '</div><button class="btn block" id="addExp"' + dis + '>+ Προσθήκη δαπάνης</button><p class="hint" id="expTot"></p></div>';
 
     html += '<div class="card"><h2>Θέρμανση – πετρέλαιο</h2>';
-    html += '<div class="seg" id="oilSeg"><button data-mode="direct">Ποσό σε €</button><button data-mode="stock">Από απόθεμα (λίτρα)</button></div>';
+    html += '<div class="seg" id="oilSeg"><button data-mode="direct"' + dis + '>Ποσό σε €</button><button data-mode="stock"' + dis + '>Από απόθεμα (λίτρα)</button></div>';
     html += '<div id="oilBody"></div></div>';
 
     html += '<div class="card"><h2>Ώρες θέρμανσης</h2><p class="hint">Ώρες που μέτρησε ο ωρομετρητής κάθε διαμερίσματος αυτόν τον μήνα. Άφησέ το κενό αν δεν είχε θέρμανση.</p><div style="height:8px"></div><div class="hours-grid">';
     db.apartments.forEach(function (a) {
       if (C.num(a.t) === 0) return;
-      html += '<div class="hours"><b>' + esc(a.code) + '</b><input inputmode="decimal" data-hours="' + esc(a.id) + '" value="' + esc(fmtIn(m.hours[a.id])) + '" placeholder="0"></div>';
+      html += '<div class="hours"><b>' + esc(a.code) + '</b><input inputmode="decimal" data-hours="' + esc(a.id) + '" value="' + esc(fmtIn(m.hours[a.id])) + '" placeholder="0"' + dis + '></div>';
     });
     html += '</div></div>';
 
     html += '<button class="btn pri block" id="resBtn">Δες αποτελέσματα</button><div style="height:8px"></div><button class="btn block" id="payBtn">Εισπράξεις μήνα</button>';
-    html += '<div style="height:12px"></div><div class="row"><button class="btn small" id="dupBtn">Αντίγραφο σε νέο μήνα</button><button class="btn small danger" id="delBtn">Διαγραφή μήνα</button></div>';
+    html += '<div style="height:12px"></div><div class="row"><button class="btn small" id="dupBtn">Αντίγραφο σε νέο μήνα</button><button class="btn small" id="lockBtn">' + (locked ? '🔓 Ξεκλείδωμα' : '🔒 Κλείδωμα') + '</button><button class="btn small danger" id="delBtn"' + dis + '>Διαγραφή μήνα</button></div>';
     app.innerHTML = html;
 
-    document.getElementById('mtitle').oninput = function (e) { m.title = e.target.value; save(); setHeader(m.title || 'Μήνας', '#/'); };
+    if (locked) {
+      document.getElementById('unlockTopBtn').onclick = function () { toggleLock(m); };
+    }
+    document.getElementById('lockBtn').onclick = function () { toggleLock(m); };
+    document.getElementById('mtitle').oninput = function (e) { if (locked) return; m.title = e.target.value; save(); setHeader(m.title || 'Μήνας', '#/'); };
 
     function bindExpenses() {
       Array.prototype.forEach.call(app.querySelectorAll('[data-exp]'), function (el) {
         el.oninput = el.onchange = function () {
+          if (locked) return;
           var i = +el.getAttribute('data-exp'), f = el.getAttribute('data-f');
-          m.expenses[i][f] = f === 'amount' ? el.value : el.value;
+          m.expenses[i][f] = el.value;
           save(); updateExpTot();
         };
       });
       Array.prototype.forEach.call(app.querySelectorAll('[data-delexp]'), function (b) {
         b.onclick = function () {
+          if (locked) return;
           m.expenses.splice(+b.getAttribute('data-delexp'), 1); save(); redrawExps();
         };
       });
     }
     function redrawExps() {
       var h = '';
-      m.expenses.forEach(function (x, i) { h += expenseHtml(x, i); });
+      m.expenses.forEach(function (x, i) { h += expenseHtml(x, i, locked); });
       document.getElementById('exps').innerHTML = h;
       bindExpenses(); updateExpTot();
     }
@@ -318,7 +432,8 @@
     }
     bindExpenses(); updateExpTot();
     document.getElementById('addExp').onclick = function () {
-      m.expenses.push({ desc: '', amount: '', cat: 'Κοινόχρηστα' }); save(); redrawExps();
+      if (locked) return;
+      m.expenses.push({ desc: '', amount: '', cat: 'Κοινόχρηστα', payer: 'tenant' }); save(); redrawExps();
       var inputs = app.querySelectorAll('[data-f="desc"]');
       if (inputs.length) inputs[inputs.length - 1].focus();
     };
@@ -355,33 +470,41 @@
       el.innerHTML = bookLines(o) + warn;
     }
     drawOil();
+    if (locked) {
+      Array.prototype.forEach.call(document.querySelectorAll('#oilBody input, #oilBody select'), function (el) { el.disabled = true; });
+    }
 
     Array.prototype.forEach.call(app.querySelectorAll('[data-hours]'), function (el) {
-      el.oninput = function () { m.hours[el.getAttribute('data-hours')] = el.value; save(); };
+      el.oninput = function () { if (locked) return; m.hours[el.getAttribute('data-hours')] = el.value; save(); };
     });
 
     document.getElementById('resBtn').onclick = function () { go('#/m/' + m.id + '/results'); };
     document.getElementById('payBtn').onclick = function () { go('#/pay/' + m.id); };
     document.getElementById('dupBtn').onclick = function () {
-      var n = clone(m); n.id = uid(); n.created = Date.now(); n.title = nextTitle();
+      var n = clone(m); n.id = uid(); n.created = Date.now(); n.title = nextTitle(); n.locked = false;
       if (m.oilMode === 'stock' && m.stock) { n.stock = { start: m.stock.end, bought: '', price: m.stock.price, end: '' }; }
       n.hours = {};
       n.payments = [];
       db.months.push(n); save(); go('#/m/' + n.id);
     };
     document.getElementById('delBtn').onclick = function () {
+      if (locked) return;
       if (confirm('Να διαγραφεί ο μήνας «' + m.title + '»; Δεν μπορεί να επιστρέψει.')) {
         db.months = db.months.filter(function (x) { return x.id !== m.id; }); save(); go('#/');
       }
     };
   }
 
-  function expenseHtml(x, i) {
-    var opts = CATS.map(function (c) { return '<option' + (c === x.cat ? ' selected' : '') + '>' + c + '</option>'; }).join('');
-    return '<div class="exp"><span class="exp-n desk-only">' + (i + 1) + '</span><label class="mob-only">Δαπάνη ' + (i + 1) + '</label><input data-exp="' + i + '" data-f="desc" value="' + esc(x.desc) + '" placeholder="π.χ. Καθαρισμός">' +
-      '<div class="grid2 exp-amts"><div><input inputmode="decimal" data-exp="' + i + '" data-f="amount" value="' + esc(fmtIn(x.amount)) + '" placeholder="Ποσό €" aria-label="Ποσό"></div>' +
-      '<div><select data-exp="' + i + '" data-f="cat" aria-label="Κατηγορία">' + opts + '</select></div></div>' +
-      '<div class="exp-del"><button class="btn small danger" data-delexp="' + i + '"><span class="mob-only">Αφαίρεση</span><span class="desk-only">✕</span></button></div></div>';
+  function expenseHtml(x, i, locked) {
+    var nx = C.normalizeExpense(x);
+    var dis = locked ? ' disabled' : '';
+    var opts = CATS.map(function (c) { return '<option' + (c === nx.cat ? ' selected' : '') + '>' + c + '</option>'; }).join('');
+    var pOpts = '<option value="tenant"' + (nx.payer === 'tenant' ? ' selected' : '') + '>Ένοικος</option><option value="owner"' + (nx.payer === 'owner' ? ' selected' : '') + '>Ιδιοκτήτης</option>';
+    return '<div class="exp"><span class="exp-n desk-only">' + (i + 1) + '</span><label class="mob-only">Δαπάνη ' + (i + 1) + '</label><input data-exp="' + i + '" data-f="desc" value="' + esc(x.desc) + '" placeholder="π.χ. Καθαρισμός"' + dis + '>' +
+      '<div class="grid2 exp-amts"><div><input inputmode="decimal" data-exp="' + i + '" data-f="amount" value="' + esc(fmtIn(x.amount)) + '" placeholder="Ποσό €" aria-label="Ποσό"' + dis + '></div>' +
+      '<div><select data-exp="' + i + '" data-f="cat" aria-label="Βάση χιλιοστών"' + dis + '>' + opts + '</select></div></div>' +
+      '<div class="exp-payer-row"><select data-exp="' + i + '" data-f="payer" aria-label="Χρέωση σε"' + dis + '>' + pOpts + '</select></div>' +
+      '<div class="exp-del"><button class="btn small danger" data-delexp="' + i + '"' + dis + '><span class="mob-only">Αφαίρεση</span><span class="desk-only">✕</span></button></div></div>';
   }
 
   // ---------- αποτελέσματα ----------
@@ -390,7 +513,8 @@
     var r = calc(m);
     var heat = r.hasHeating;
     var anyOwner = r.rows.some(function (x) { return x.owner !== 0; });
-    var html = '<h2 style="margin:4px 0 10px">Κοινόχρηστα – ' + esc(m.title) + '</h2>';
+    var curLabel = anyOwner ? 'Τρέχουσες δαπάνες' : 'Κοινόχρηστα μήνα';
+    var html = '<h2 style="margin:4px 0 10px">Κοινόχρηστα – ' + esc(m.title) + (m.locked ? '<span class="lock-badge">🔒 Κλειδωμένος</span>' : '') + '</h2>';
 
     html += '<div class="card only-screen kpis"><div class="kpi"><span>Δαπάνες (χωρίς θέρμανση)</span><b>' + fmt(r.expensesTotal) + ' €</b></div><div class="kpi"><span>Σύνολο μήνα</span><b>' + fmt(r.totals.total) + ' €</b></div>';
     if (heat) {
@@ -415,7 +539,7 @@
         html += '<div class="d"><span>Θέρμανση (πάγιο)</span><span>' + fmt(x.heatFixed) + '</span></div>';
       }
       if (anyOwner) {
-        html += '<div class="d"><span>Σύνολο ενοίκου</span><span>' + fmt(x.tenant) + '</span></div>';
+        html += '<div class="d"><span>' + curLabel + '</span><span>' + fmt(x.tenant) + '</span></div>';
         html += '<div class="d"><span>Ιδιοκτήτη</span><span>' + fmt(x.owner) + '</span></div>';
       }
       html += '<div style="text-align:right;margin-top:6px"><button class="btn small" data-unit="' + esc(x.id) + '">Ειδοποιητήριο</button></div>';
@@ -429,7 +553,7 @@
     html += '<th>Κοινόχρηστα</th>';
     if (r.totals.elev) html += '<th>Ανελκυστήρας</th>';
     if (heat) html += '<th>Θέρμανση (ώρες)</th><th>Θέρμανση (πάγιο)</th>';
-    html += '<th>Σύνολο ενοίκου</th>';
+    html += '<th>' + curLabel + '</th>';
     if (anyOwner) html += '<th>Ιδιοκτήτη</th><th>Γενικό σύνολο</th>';
     html += '<th class="desk-col no-print"></th></tr></thead><tbody>';
     r.rows.forEach(function (x) {
@@ -454,7 +578,7 @@
     html += '<p class="hint">Ποσά σε €. Για να το στείλεις, βγάλε φωτογραφία την οθόνη ή τύπωσέ το.</p>';
 
     html += '<div class="card no-print" style="margin-top:12px"><h2>Για εκτύπωση ή αποστολή</h2><button class="btn pri block" id="issueBtn">Έκδοση όλης της πολυκατοικίας</button><div style="height:8px"></div><button class="btn block" id="allUnitsBtn">Ειδοποιητήρια όλων (ένα ανά σελίδα)</button><div style="height:8px"></div><button class="btn block" id="payBtn2">Εισπράξεις μήνα</button></div>';
-    html += '<div class="row no-print" style="margin-top:12px"><button class="btn" id="printBtn">Εκτύπωση / PDF</button><button class="btn" id="shareBtn">Κοινοποίηση</button></div>';
+    html += '<div class="row no-print" style="margin-top:12px"><button class="btn" id="printBtn">Εκτύπωση / PDF</button><button class="btn" id="shareBtn">Κοινοποίηση</button><button class="btn" id="lockResBtn">' + (m.locked ? '🔓 Ξεκλείδωμα' : '🔒 Κλείδωμα') + '</button></div>';
     html += '<div style="height:10px"></div><button class="btn block no-print" id="editBtn">Πίσω στις αλλαγές</button>';
     app.innerHTML = html;
 
@@ -466,6 +590,7 @@
       b.onclick = function () { go('#/m/' + m.id + '/u/' + b.getAttribute('data-unit')); };
     });
     document.getElementById('editBtn').onclick = function () { go('#/m/' + m.id); };
+    document.getElementById('lockResBtn').onclick = function () { toggleLock(m); };
     document.getElementById('shareBtn').onclick = function () {
       var lines = ['Κοινόχρηστα – ' + m.title];
       r.rows.forEach(function (x) { lines.push(x.code + ': ' + fmt(x.total) + ' €'); });
@@ -501,9 +626,17 @@
     var html = '<div class="card"><label for="bname">Όνομα / τίτλος πολυκατοικίας (προαιρετικό)</label><input id="bname" value="' + esc(db.buildingName) + '" placeholder="π.χ. Πολυκατοικία"><p class="hint">Μπαίνει πάνω στις εκδόσεις και στα ειδοποιητήρια.</p><label for="mgr">Όνομα διαχειριστή (προαιρετικό)</label><input id="mgr" value="' + esc(db.managerName) + '"><p class="hint">Μπαίνει στις αποδείξεις είσπραξης, πάνω από την υπογραφή.</p></div>';
     html += '<div class="card"><h2>Διαμερίσματα / θέσεις και χιλιοστά</h2><p class="hint">Μπορείς να αλλάξεις κωδικό και χιλιοστά, να προσθέσεις ή να αφαιρέσεις μονάδα. Το όνομα είναι προαιρετικό.</p><div id="units">';
     db.apartments.forEach(function (a, i) {
-      html += '<div class="unit"><div class="grid2"><div><label>Κωδικός</label><input data-u="' + i + '" data-f="code" value="' + esc(a.code) + '"></div>' +
-        '<div><label>Όνομα ενοίκου (προαιρετικό)</label><input data-u="' + i + '" data-f="name" value="' + esc(a.name) + '" placeholder="ένοικος"></div></div>' +
-        '<label>Όνομα ιδιοκτήτη (προαιρετικό)</label><input data-u="' + i + '" data-f="ownerName" value="' + esc(a.ownerName) + '" placeholder="ιδιοκτήτης">';
+      var ownerVal = a.rented ? a.ownerName : (a.ownerName || a.name);
+      html += '<div class="unit">';
+      if (a.rented) {
+        html += '<div class="grid2"><div><label>Κωδικός</label><input data-u="' + i + '" data-f="code" value="' + esc(a.code) + '"></div>' +
+          '<div><label>Όνομα ενοίκου (προαιρετικό)</label><input data-u="' + i + '" data-f="name" value="' + esc(a.name) + '" placeholder="ένοικος"></div></div>' +
+          '<label>Όνομα ιδιοκτήτη (προαιρετικό)</label><input data-u="' + i + '" data-f="ownerName" value="' + esc(a.ownerName) + '" placeholder="ιδιοκτήτης">';
+      } else {
+        html += '<div class="grid2"><div><label>Κωδικός</label><input data-u="' + i + '" data-f="code" value="' + esc(a.code) + '"></div>' +
+          '<div><label>Όνομα ιδιοκτήτη (προαιρετικό)</label><input data-u="' + i + '" data-f="singleOwner" value="' + esc(ownerVal) + '" placeholder="ιδιοκτήτης"></div></div>';
+      }
+      html += '<label class="rented-check"><input type="checkbox" data-rented="' + i + '"' + (a.rented ? ' checked' : '') + '><span>Νοικιασμένο (έχει ενοικιαστή)</span></label>';
       html += '<div class="grid4">';
       cols.forEach(function (c) { html += '<div><label class="small">Χιλ. ' + c[1] + '</label><input inputmode="decimal" data-u="' + i + '" data-f="' + c[0] + '" value="' + esc(fmtIn(a[c[0]])) + '"></div>'; });
       html += '</div><div style="text-align:right;margin-top:8px"><button class="btn small danger" data-delunit="' + i + '">Αφαίρεση</button></div></div>';
@@ -536,7 +669,16 @@
             if (m.hours && m.hours[a.id] == null && m.hours[old] != null) m.hours[a.id] = m.hours[old];
           });
         }
-        a[f] = el.value; save(); refresh();
+        if (f === 'singleOwner') { a.ownerName = el.value; a.name = ''; }
+        else a[f] = el.value;
+        save(); refresh();
+      };
+    });
+    Array.prototype.forEach.call(app.querySelectorAll('[data-rented]'), function (cb) {
+      cb.onchange = function () {
+        var a = db.apartments[+cb.getAttribute('data-rented')];
+        a.rented = !!cb.checked;
+        save(); viewSettings();
       };
     });
     Array.prototype.forEach.call(app.querySelectorAll('[data-delunit]'), function (b) {
@@ -549,7 +691,7 @@
       };
     });
     document.getElementById('addUnit').onclick = function () {
-      db.apartments.push({ id: 'u-' + uid(), code: '', name: '', ownerName: '', k: '', e: '', t: '', p: '' });
+      db.apartments.push({ id: 'u-' + uid(), code: '', name: '', ownerName: '', rented: false, k: '', e: '', t: '', p: '' });
       save(); viewSettings();
       var inputs = app.querySelectorAll('[data-f="code"]');
       if (inputs.length) inputs[inputs.length - 1].focus();
@@ -575,7 +717,8 @@
       var amt = C.num(x.amount);
       if (!amt) return;
       any = true;
-      h += '<tr><td>' + esc(x.desc || '—') + '</td><td>' + esc(CATS.indexOf(x.cat) >= 0 ? x.cat : 'Κοινόχρηστα') + '</td><td>' + fmt(amt) + '</td></tr>';
+      var nx = C.normalizeExpense(x);
+      h += '<tr><td>' + esc(x.desc || '—') + '</td><td>' + esc(nx.cat + (nx.payer === 'owner' ? ' (Ιδιοκτήτη)' : '')) + '</td><td>' + fmt(amt) + '</td></tr>';
     });
     if (!any) h += '<tr><td colspan="3" class="muted">—</td></tr>';
     h += '<tr class="tot"><td colspan="2">Σύνολο δαπανών (χωρίς θέρμανση)</td><td>' + fmt(r.expensesTotal) + '</td></tr>';
@@ -616,14 +759,16 @@
     html += '<th>Κοινόχρηστα</th>';
     if (r.totals.elev) html += '<th>Ανελκυστήρας</th>';
     if (heat) html += '<th>Θέρμανση (ώρες)</th><th>Θέρμανση (πάγιο)</th>';
-    html += '<th>Σύνολο ενοίκου</th><th>Ιδιοκτήτη</th><th>Σύνολο μήνα</th></tr></thead><tbody>';
+    if (anyOwner) html += '<th>Τρέχουσες δαπάνες</th><th>Ιδιοκτήτη</th>';
+    html += '<th>Σύνολο μήνα</th></tr></thead><tbody>';
     r.rows.forEach(function (x) {
       html += '<tr data-code="' + esc(x.code) + '"><td>' + esc(x.code) + (x.name ? '<small class="sub-nm">' + esc(x.name) + '</small>' : '') + '</td>';
       if (heat) html += '<td>' + hrs(x.hours) + '</td>';
       html += '<td>' + fmt(x.koin) + '</td>';
       if (r.totals.elev) html += '<td>' + fmt(x.elev) + '</td>';
       if (heat) html += '<td>' + fmt(x.heatHours) + '</td><td>' + fmt(x.heatFixed) + '</td>';
-      html += '<td>' + fmt(x.tenant) + '</td><td>' + fmt(x.owner) + '</td><td class="big">' + fmt(x.total) + '</td></tr>';
+      if (anyOwner) html += '<td>' + fmt(x.tenant) + '</td><td>' + fmt(x.owner) + '</td>';
+      html += '<td class="big">' + fmt(x.total) + '</td></tr>';
     });
     var t = r.totals;
     html += '<tr class="tot"><td>ΣΥΝΟΛΟ</td>';
@@ -631,7 +776,8 @@
     html += '<td>' + fmt(t.koin) + '</td>';
     if (t.elev) html += '<td>' + fmt(t.elev) + '</td>';
     if (heat) html += '<td>' + fmt(t.heatHours) + '</td><td>' + fmt(t.heatFixed) + '</td>';
-    html += '<td>' + fmt(t.tenant) + '</td><td>' + fmt(t.owner) + '</td><td>' + fmt(t.total) + '</td></tr></tbody></table></div>';
+    if (anyOwner) html += '<td>' + fmt(t.tenant) + '</td><td>' + fmt(t.owner) + '</td>';
+    html += '<td>' + fmt(t.total) + '</td></tr></tbody></table></div>';
     html += '<p class="hint">Ποσά σε €.</p></div>';
     html += '<div class="row no-print" style="margin-top:12px"><button class="btn pri" id="printBtn">Εκτύπωση / PDF</button><button class="btn" id="shareBtn">Κοινοποίηση</button></div>';
     html += '<div class="no-print" style="margin-top:12px"><label for="unitSel">Ειδοποιητήριο για:</label><div class="row"><select id="unitSel">';
@@ -651,6 +797,7 @@
 
   function unitSheetHtml(m, r, x) {
     var heat = r.hasHeating;
+    var a = aptById(x.id) || {};
     var h = '<div class="doc sheet" data-code="' + esc(x.code) + '">';
     h += '<div class="doc-head">' + (bname() ? '<div class="bn">' + esc(bname()) + '</div>' : '') + '<h2>Ειδοποιητήριο κοινοχρήστων</h2><div class="mo">' + esc(m.title) + '</div></div>';
     h += '<div class="who"><span>' + esc(x.code) + '</span>' + (x.name ? '<span>' + esc(x.name) + '</span>' : '') + '</div>';
@@ -661,14 +808,19 @@
       h += '<tr><td>Θέρμανση (ώρες)' + (x.hours ? ' · ' + lt(x.hours) + ' ώρες' : '') + '</td><td>' + fmt(x.heatHours) + ' €</td></tr>';
       h += '<tr><td>Θέρμανση (πάγιο)</td><td>' + fmt(x.heatFixed) + ' €</td></tr>';
     }
-    h += '<tr class="tot"><td>Σύνολο ενοίκου</td><td>' + fmt(x.tenant) + ' €</td></tr>';
-    h += '<tr><td>Ιδιοκτήτη</td><td>' + fmt(x.owner) + ' €</td></tr>';
-    h += '<tr class="grand"><td>Σύνολο</td><td>' + fmt(x.total) + ' €</td></tr>';
+    if (a.rented) {
+      h += '<tr class="tot"><td>Τρέχουσες δαπάνες (Ένοικος)</td><td>' + fmt(x.tenant) + ' €</td></tr>';
+      h += '<tr><td>Ιδιοκτήτη</td><td>' + fmt(x.owner) + ' €</td></tr>';
+    } else if (x.owner) {
+      h += '<tr><td>Δαπάνες ιδιοκτήτη</td><td>' + fmt(x.owner) + ' €</td></tr>';
+    }
+    h += '<tr class="grand"><td>Σύνολο μήνα</td><td>' + fmt(x.total) + ' €</td></tr>';
     h += '</tbody></table>' + noticeLedgerHtml(m, x.id) + '</div>';
     return h;
   }
 
   function unitText(m, r, x) {
+    var a = aptById(x.id) || {};
     var lines = [(bname() ? bname() + ' – ' : '') + 'Ειδοποιητήριο κοινοχρήστων – ' + m.title, x.code + (x.name ? ' ' + x.name : '')];
     lines.push('Κοινόχρηστα: ' + fmt(x.koin) + ' €');
     if (x.elev || r.totals.elev) lines.push('Ανελκυστήρας: ' + fmt(x.elev) + ' €');
@@ -676,9 +828,13 @@
       lines.push('Θέρμανση (ώρες' + (x.hours ? ' ' + lt(x.hours) : '') + '): ' + fmt(x.heatHours) + ' €');
       lines.push('Θέρμανση (πάγιο): ' + fmt(x.heatFixed) + ' €');
     }
-    lines.push('Σύνολο ενοίκου: ' + fmt(x.tenant) + ' €');
-    lines.push('Ιδιοκτήτη: ' + fmt(x.owner) + ' €');
-    lines.push('Σύνολο: ' + fmt(x.total) + ' €');
+    if (a.rented) {
+      lines.push('Τρέχουσες δαπάνες (Ένοικος): ' + fmt(x.tenant) + ' €');
+      lines.push('Ιδιοκτήτη: ' + fmt(x.owner) + ' €');
+    } else if (x.owner) {
+      lines.push('Δαπάνες ιδιοκτήτη: ' + fmt(x.owner) + ' €');
+    }
+    lines.push('Σύνολο μήνα: ' + fmt(x.total) + ' €');
     lines = lines.concat(noticeLedgerText(m, x.id));
     return lines.join('\n');
   }
@@ -712,7 +868,12 @@
 
   // ---------- εισπράξεις ----------
   var ROLE_LABEL = { tenant: 'Ένοικος', owner: 'Ιδιοκτήτης' };
-  function personName(a, role) { return ((role === 'owner' ? a.ownerName : a.name) || '').trim(); }
+  function unitRoles(a) { return (a && a.rented) ? ['tenant', 'owner'] : ['owner']; }
+  function personName(a, role) {
+    if (!a) return '';
+    if (!a.rented) return (a.ownerName || a.name || '').trim();
+    return ((role === 'owner' ? a.ownerName : a.name) || '').trim();
+  }
   function aptById(id) { return db.apartments.filter(function (a) { return a.id === id; })[0]; }
   function todayIso() { var d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
   function fmtDate(iso) { var p = String(iso || '').split('-'); return p.length === 3 ? p[2] + '/' + p[1] + '/' + p[0] : (iso || ''); }
@@ -739,11 +900,14 @@
       var u = L[a.id];
       if (!u) return;
       sumDue += u.due; sumPaid += u.paid; sumBal += u.balance;
-      html += '<div class="card pay-unit" data-code="' + esc(a.code) + '"><div class="h"><b>' + esc(a.code) + '</b>' + statusBadge(u.tenant.balance > 0.004 || u.owner.balance > 0.004 ? (u.paid > 0.004 ? 'partial' : 'unpaid') : (u.balance < -0.004 ? 'credit' : 'paid')) + '</div>';
-      ['tenant', 'owner'].forEach(function (role) {
+      var roles = unitRoles(a);
+      var anyOwed = roles.some(function (rl) { return u[rl] && u[rl].balance > 0.004; });
+      html += '<div class="card pay-unit" data-code="' + esc(a.code) + '"><div class="h"><b>' + esc(a.code) + '</b>' + statusBadge(anyOwed ? (u.paid > 0.004 ? 'partial' : 'unpaid') : (u.balance < -0.004 ? 'credit' : 'paid')) + '</div>';
+      roles.forEach(function (role) {
         var x = u[role];
+        if (!x) return;
         var nm = personName(a, role);
-        if (role === 'owner' && Math.abs(x.charge) < 0.005 && Math.abs(x.prev) < 0.005 && !x.payments.length && !(x.extras || []).length) return;
+        if (a.rented && role === 'owner' && Math.abs(x.charge) < 0.005 && Math.abs(x.prev) < 0.005 && !x.payments.length && !(x.extras || []).length) return;
         html += '<div class="role"><div class="rh"><b>' + ROLE_LABEL[role] + (nm ? ' · ' + esc(nm) : '') + '</b>' + statusBadge(x.status) + '</div>';
         html += '<div class="kv"><span>Χρέωση μήνα</span><span>' + fmt(x.charge) + ' €</span></div>';
         (x.extras || []).forEach(function (e) {
@@ -817,10 +981,11 @@
     db.apartments.forEach(function (a) {
       var u = L[a.id];
       if (!u) return;
-      ['tenant', 'owner'].forEach(function (role) {
+      unitRoles(a).forEach(function (role) {
         var x = u[role];
+        if (!x) return;
         var nm = personName(a, role);
-        if (role === 'owner' && Math.abs(x.charge) < 0.005 && Math.abs(x.prev) < 0.005 && !x.payments.length && !(x.extras || []).length) return;
+        if (a.rented && role === 'owner' && Math.abs(x.charge) < 0.005 && Math.abs(x.prev) < 0.005 && !x.payments.length && !(x.extras || []).length) return;
         var key = esc(a.id) + '|' + role;
         tDue += x.due; tPaid += x.paid; tBal += x.balance;
         h += '<tr data-code="' + esc(a.code) + '"><td>' + esc(a.code) + '</td><td class="l">' + esc(nm) + '</td><td class="l">' + ROLE_LABEL[role] + '</td>';
@@ -865,12 +1030,12 @@
     if (!m) {
       // Πληρωμή από καρτέλα χωρίς μήνα: δείξε τον μήνα της περιόδου όπου μετράει.
       var BB = bookAll();
-      var ls = BB.lines[p.unitId + '|' + (p.role === 'owner' ? 'owner' : 'tenant')] || [];
+      var ls = LG.personStatement(BB, p.unitId, p.role).lines;
       var ln = ls.filter(function (l) { return l.paymentId === p.id; })[0];
       if (ln) m = findMonth(ln.monthId) || null;
     }
-    var role = p.role === 'owner' ? 'owner' : 'tenant';
     var a = aptById(p.unitId) || { code: '', name: '', ownerName: '' };
+    var role = a.rented ? (p.role === 'owner' ? 'owner' : 'tenant') : 'owner';
     setHeader('Απόδειξη είσπραξης', m && !f.ledger ? '#/pay/' + m.id : '#/person/' + p.unitId + '/' + role);
     var rest = balanceAfter(m, p);
     var settled = rest <= 0.004;
@@ -915,20 +1080,22 @@
       var a = aptById(u.id) || {};
       html += '<div class="apt" data-code="' + esc(u.code) + '"><div class="h"><span>' + esc(u.code) + '</span><span>Οφειλή ' + balText(u.all.owed) + '</span></div>';
       html += '<table class="mini"><thead><tr><th></th><th>Χρεώσεις</th><th>Πιστώσεις</th><th>Πληρωμές</th><th>Οφειλή</th></tr></thead><tbody>';
-      html += '<tr><td>Ένοικος' + (personName(a, 'tenant') ? '<small class="sub-nm">' + esc(personName(a, 'tenant')) + '</small>' : '') + '</td><td>' + fmt(u.tenant.charged) + (u.tenant.extra ? '<small class="sub-nm">+έξτρα ' + fmt(u.tenant.extra) + '</small>' : '') + '</td><td>' + fmt(u.tenant.credits) + '</td><td>' + fmt(u.tenant.collected) + '</td><td>' + fmt(u.tenant.owed) + '</td></tr>';
-      if (u.owner.charged || u.owner.collected || u.owner.owed || personName(a, 'owner')) {
-        html += '<tr><td>Ιδιοκτήτης' + (personName(a, 'owner') ? '<small class="sub-nm">' + esc(personName(a, 'owner')) + '</small>' : '') + '</td><td>' + fmt(u.owner.charged) + (u.owner.extra ? '<small class="sub-nm">+έξτρα ' + fmt(u.owner.extra) + '</small>' : '') + '</td><td>' + fmt(u.owner.credits) + '</td><td>' + fmt(u.owner.collected) + '</td><td>' + fmt(u.owner.owed) + '</td></tr>';
-      }
+      unitRoles(a).forEach(function (role) {
+        var x = u[role];
+        var nm = personName(a, role);
+        if (a.rented && role === 'owner' && !nm && !x.charged && !x.collected && !x.owed && !x.credits) return;
+        html += '<tr><td>' + ROLE_LABEL[role] + (nm ? '<small class="sub-nm">' + esc(nm) + '</small>' : '') + '</td><td>' + fmt(x.charged) + (x.extra ? '<small class="sub-nm">+έξτρα ' + fmt(x.extra) + '</small>' : '') + '</td><td>' + fmt(x.credits) + '</td><td>' + fmt(x.collected) + '</td><td>' + fmt(x.owed) + '</td></tr>';
+      });
       html += '</tbody></table></div>';
     });
     html += '<div class="tablewrap desk-only coll-persons"><table class="xl" id="collPersons"><thead><tr><th>Διαμ.</th><th class="l">Ρόλος</th><th class="l">Όνομα</th><th>Χρεώσεις</th><th>από αυτά έξτρα</th><th>Πιστώσεις</th><th>Πληρωμές</th><th>Οφειλή</th></tr></thead><tbody>';
     var cT = { charged: 0, extra: 0, credits: 0, collected: 0, owed: 0 };
     T.units.forEach(function (u) {
       var a = aptById(u.id) || {};
-      ['tenant', 'owner'].forEach(function (role) {
+      unitRoles(a).forEach(function (role) {
         var x = u[role];
         var nm = personName(a, role);
-        if (role === 'owner' && !nm && !x.charged && !x.collected && !x.owed && !x.credits) return;
+        if (a.rented && role === 'owner' && !nm && !x.charged && !x.collected && !x.owed && !x.credits) return;
         ['charged', 'extra', 'credits', 'collected', 'owed'].forEach(function (k) { cT[k] += x[k] || 0; });
         html += '<tr class="click" data-person="' + esc(u.id + '|' + role) + '"><td>' + esc(u.code) + '</td><td class="l">' + ROLE_LABEL[role] + '</td><td class="l">' + esc(nm) + '</td><td>' + fmt(x.charged) + '</td><td>' + fmt(x.extra) + '</td><td>' + fmt(x.credits) + '</td><td>' + fmt(x.collected) + '</td><td class="big">' + fmt(x.owed) + '</td></tr>';
       });
@@ -967,9 +1134,10 @@
     var a = aptById(unitId) || {};
     var h = '<table class="doc-lines ledger"><tbody>';
     var any = false;
-    ['tenant', 'owner'].forEach(function (role) {
+    unitRoles(a).forEach(function (role) {
       var x = u[role];
-      if (role === 'owner' && Math.abs(x.charge) < 0.005 && Math.abs(x.prev) < 0.005 && !x.payments.length && !(x.extras || []).length) return;
+      if (!x) return;
+      if (a.rented && role === 'owner' && Math.abs(x.charge) < 0.005 && Math.abs(x.prev) < 0.005 && !x.payments.length && !(x.extras || []).length) return;
       any = true;
       var nm = personName(a, role);
       h += '<tr class="tot"><td>' + ROLE_LABEL[role] + (nm ? ' · ' + esc(nm) : '') + '</td><td></td></tr>';
@@ -989,10 +1157,12 @@
   function noticeLedgerText(m, unitId) {
     var u = ledgerFor(m)[unitId];
     if (!u) return [];
+    var a = aptById(unitId) || {};
     var lines = [];
-    ['tenant', 'owner'].forEach(function (role) {
+    unitRoles(a).forEach(function (role) {
       var x = u[role];
-      if (role === 'owner' && Math.abs(x.charge) < 0.005 && Math.abs(x.prev) < 0.005 && !x.payments.length && !(x.extras || []).length) return;
+      if (!x) return;
+      if (a.rented && role === 'owner' && Math.abs(x.charge) < 0.005 && Math.abs(x.prev) < 0.005 && !x.payments.length && !(x.extras || []).length) return;
       lines.push(ROLE_LABEL[role] + ':');
       if (Math.abs(x.prev) > 0.004) lines.push((x.prev < 0 ? 'Προηγούμενη πίστωση: ' : 'Προηγούμενο υπόλοιπο: ') + fmt(x.prev) + ' €');
       (x.extras || []).forEach(function (e) {
@@ -1014,7 +1184,7 @@
   function personOptions(selUnit, selRole) {
     var h = '';
     db.apartments.forEach(function (a) {
-      ['tenant', 'owner'].forEach(function (role) {
+      unitRoles(a).forEach(function (role) {
         var v = a.id + '|' + role;
         h += '<option value="' + esc(v) + '"' + (a.id === selUnit && role === selRole ? ' selected' : '') + '>' + esc(personLabel(a.id, role)) + '</option>';
       });
@@ -1034,7 +1204,7 @@
     per.rows.forEach(function (x) {
       var a = aptById(x.unitId) || {};
       var nm = personName(a, x.role);
-      if (x.role === 'owner' && !nm && Math.abs(x.charges) < 0.005 && Math.abs(x.prev) < 0.005 && Math.abs(x.newCredits) < 0.005) return;
+      if (a.rented && x.role === 'owner' && !nm && Math.abs(x.charges) < 0.005 && Math.abs(x.prev) < 0.005 && Math.abs(x.newCredits) < 0.005) return;
       h += '<tr data-person="' + esc(x.unitId + '|' + x.role) + '"><td>' + esc(x.code) + '<small class="sub-nm">' + ROLE_LABEL[x.role] + (nm ? ' · ' + esc(nm) : '') + '</small></td>';
       h += '<td>' + fmt(x.prev) + '</td>';
       h += '<td>' + fmt(x.charges) + (x.extraCharges ? '<small class="sub-nm">+έξτρα ' + fmt(x.extraCharges) + '</small>' : '') + '</td>';
@@ -1095,11 +1265,11 @@
     var B = bookAll();
     var html = '<div class="row no-print"><button class="btn" id="ecBtn">+ Νέα χρέωση</button><button class="btn" id="crBtn">+ Νέα πίστωση</button></div><div style="height:10px"></div>';
     db.apartments.forEach(function (a) {
-      ['tenant', 'owner'].forEach(function (role) {
+      unitRoles(a).forEach(function (role) {
         var b = B.current[a.id + '|' + role] || 0;
         var nm = personName(a, role);
         var hasLines = (B.lines[a.id + '|' + role] || []).some(function (l) { return l.charge || l.credit; });
-        if (role === 'owner' && !nm && !hasLines) return;
+        if (a.rented && role === 'owner' && !nm && !hasLines) return;
         html += '<button class="month" data-person="' + esc(a.id + '|' + role) + '"><span class="nm">' + esc(a.code) + '<small class="sub-nm">' + ROLE_LABEL[role] + (nm ? ' · ' + esc(nm) : '') + '</small></span><span class="amt">' + balText(b) + '</span><span>›</span></button>';
       });
     });
@@ -1107,13 +1277,13 @@
     html += '<div class="tablewrap desk-only"><table class="xl" id="personsTable"><thead><tr><th>Διαμ.</th><th class="l">Ρόλος</th><th class="l">Όνομα</th><th>Χρεώσεις</th><th>Πιστώσεις</th><th>Πληρωμές</th><th>Τρέχον υπόλοιπο</th><th></th></tr></thead><tbody>';
     var pT = { owed: 0 };
     db.apartments.forEach(function (a) {
-      ['tenant', 'owner'].forEach(function (role) {
+      unitRoles(a).forEach(function (role) {
         var key = a.id + '|' + role;
         var b = B.current[key] || 0;
         var nm = personName(a, role);
         var ls = B.lines[key] || [];
         var hasLines = ls.some(function (l) { return l.charge || l.credit; });
-        if (role === 'owner' && !nm && !hasLines) return;
+        if (a.rented && role === 'owner' && !nm && !hasLines) return;
         var ch = 0, cr = 0, pa = 0;
         ls.forEach(function (l) {
           if (l.type === 'issue' || l.type === 'charge') ch += l.charge;
@@ -1146,9 +1316,9 @@
   }
 
   function viewPerson(unitId, role) {
-    role = role === 'owner' ? 'owner' : 'tenant';
     var a = aptById(unitId);
     if (!a) return go('#/persons');
+    role = a.rented ? (role === 'owner' ? 'owner' : 'tenant') : 'owner';
     setHeader('Καρτέλα', '#/persons');
     var B = bookAll();
     var st = LG.personStatement(B, unitId, role);
@@ -1287,6 +1457,144 @@
       save();
       go('#/receipt/' + p.id);
     };
+  }
+
+
+  // ---------- Ταμείο πολυκατοικίας ----------
+  function viewCashbox(editId) {
+    setHeader('Ταμείο πολυκατοικίας', '#/');
+    db.cashbox = db.cashbox || { openingBalance: 0, outflows: [] };
+    db.cashbox.outflows = db.cashbox.outflows || [];
+    var cb = LG.cashboxSummary(db);
+    var editing = editId ? db.cashbox.outflows.filter(function (o) { return o.id === editId; })[0] : null;
+    var catOpts = LG.CASHBOX_CATS.map(function (c) {
+      return '<option value="' + esc(c) + '"' + (editing && editing.cat === c ? ' selected' : '') + '>' + esc(c) + '</option>';
+    }).join('');
+
+    var html = '<div class="cb-kpis">' +
+      '<div class="dash-kpi"><span>Αρχικό υπόλοιπο</span><b id="cbOpenVal">' + fmt(cb.openingBalance) + ' €</b></div>' +
+      '<div class="dash-kpi"><span>Εισπράξεις</span><b>' + fmt(cb.inflows) + ' €</b></div>' +
+      '<div class="dash-kpi"><span>Πληρωμές έξω</span><b>' + fmt(cb.outflows) + ' €</b></div>' +
+      '<div class="dash-kpi' + (cb.balance < -0.004 ? ' warn-kpi' : '') + '"><span>Υπόλοιπο ταμείου</span><b id="cbBalVal">' + fmt(cb.balance) + ' €</b></div>' +
+      '</div>';
+
+    html += '<div class="card"><label for="cbOpen">Αρχικό υπόλοιπο ταμείου (€)</label><input id="cbOpen" inputmode="decimal" value="' + esc(fmtIn(db.cashbox.openingBalance)) + '" placeholder="0,00"><p class="hint">Όσα χρήματα υπήρχαν ήδη στο ταμείο πριν ξεκινήσεις την εφαρμογή. Οι εισπράξεις από τα διαμερίσματα μπαίνουν αυτόματα.</p></div>';
+
+    html += '<div class="card"><h2>' + (editing ? 'Αλλαγή πληρωμής προμηθευτή' : '+ Νέα πληρωμή προμηθευτή') + '</h2>' +
+      '<div class="grid2"><div><label for="cbDate">Ημερομηνία</label><input type="date" id="cbDate" value="' + esc(editing ? editing.date : todayIso()) + '"></div>' +
+      '<div><label for="cbCat">Κατηγορία</label><select id="cbCat">' + catOpts + '</select></div></div>' +
+      '<div class="grid2"><div><label for="cbDesc">Περιγραφή</label><input id="cbDesc" value="' + esc(editing ? editing.desc : '') + '" placeholder="π.χ. Λογαριασμός ΔΕΗ"></div>' +
+      '<div><label for="cbAmt">Ποσό (€)</label><input id="cbAmt" inputmode="decimal" value="' + esc(editing ? fmtIn(editing.amount) : '') + '" placeholder="0,00"></div></div>' +
+      '<label for="cbCmt">Σχόλιο (προαιρετικό)</label><input id="cbCmt" value="' + esc(editing ? editing.comment : '') + '" placeholder="π.χ. αρ. παραστατικού">' +
+      '<div class="row" style="margin-top:12px">' + (editing ? '<button class="btn" id="cbCancel">Άκυρο</button>' : '') + '<button class="btn pri" id="cbSave">' + (editing ? 'Αποθήκευση αλλαγών' : '+ Καταχώρηση πληρωμής') + '</button></div></div>';
+
+    var list = db.cashbox.outflows.slice().sort(function (a, b) {
+      return String(b.date || '').localeCompare(String(a.date || '')) || String(b.createdAt || '').localeCompare(String(a.createdAt || ''));
+    });
+
+    html += '<h3>Πληρωμές προμηθευτών</h3>';
+    if (!list.length) {
+      html += '<div class="card"><p class="muted">Δεν έχει καταχωρηθεί ακόμα καμία πληρωμή προμηθευτή.</p></div>';
+    } else {
+      html += '<div class="tablewrap cb-desk"><table class="xl" id="cbTable"><thead><tr><th>Ημερομηνία</th><th class="l">Κατηγορία</th><th class="l">Περιγραφή</th><th class="l">Σχόλιο</th><th>Ποσό (€)</th><th></th></tr></thead><tbody>';
+      list.forEach(function (o) {
+        html += '<tr><td>' + esc(fmtDate(o.date)) + '</td><td class="l">' + esc(o.cat) + '</td><td class="l">' + esc(o.desc || '—') + '</td><td class="l muted">' + esc(o.comment || '') + '</td><td class="big">' + fmt(C.num(o.amount)) + '</td><td class="acts"><button class="btn xs" data-cbedit="' + esc(o.id) + '">Αλλαγή</button> <button class="btn xs danger" data-cbdel="' + esc(o.id) + '">✕</button></td></tr>';
+      });
+      html += '<tr class="tot"><td>ΣΥΝΟΛΟ</td><td></td><td></td><td></td><td>' + fmt(cb.outflows) + '</td><td></td></tr></tbody></table></div>';
+
+      html += '<div class="cb-mob">';
+      list.forEach(function (o) {
+        html += '<div class="cb-card"><div class="h"><span>' + esc(o.desc || o.cat) + '</span><span>' + fmt(C.num(o.amount)) + ' €</span></div>' +
+          '<div class="m">' + esc(fmtDate(o.date)) + ' · ' + esc(o.cat) + (o.comment ? ' · ' + esc(o.comment) : '') + '</div>' +
+          '<div class="a"><button class="btn xs" data-cbedit="' + esc(o.id) + '">Αλλαγή</button><button class="btn xs danger" data-cbdel="' + esc(o.id) + '">Διαγραφή</button></div></div>';
+      });
+      html += '</div>';
+    }
+
+    app.innerHTML = html;
+
+    document.getElementById('cbOpen').oninput = function (e) {
+      db.cashbox.openingBalance = C.num(e.target.value);
+      save();
+      var freshCb = LG.cashboxSummary(db);
+      document.getElementById('cbOpenVal').textContent = fmt(freshCb.openingBalance) + ' €';
+      document.getElementById('cbBalVal').textContent = fmt(freshCb.balance) + ' €';
+    };
+    if (editing) {
+      document.getElementById('cbCancel').onclick = function () { viewCashbox(); };
+    }
+    document.getElementById('cbSave').onclick = function () {
+      var amt = C.num(document.getElementById('cbAmt').value);
+      if (!(amt > 0)) { toast('Γράψε το ποσό.'); return; }
+      var now = new Date().toISOString();
+      var obj = editing || { id: 'cb-' + uid(), createdAt: now };
+      obj.date = document.getElementById('cbDate').value || todayIso();
+      obj.cat = document.getElementById('cbCat').value;
+      obj.desc = document.getElementById('cbDesc').value.trim();
+      obj.amount = amt;
+      obj.comment = document.getElementById('cbCmt').value.trim();
+      obj.updatedAt = now;
+      if (!editing) db.cashbox.outflows.push(obj);
+      save();
+      toast(editing ? 'Η πληρωμή ενημερώθηκε.' : 'Η πληρωμή καταχωρήθηκε στο ταμείο.');
+      viewCashbox();
+    };
+    Array.prototype.forEach.call(app.querySelectorAll('[data-cbedit]'), function (b) {
+      b.onclick = function () { viewCashbox(b.getAttribute('data-cbedit')); window.scrollTo(0, 0); };
+    });
+    Array.prototype.forEach.call(app.querySelectorAll('[data-cbdel]'), function (b) {
+      b.onclick = function () {
+        if (!confirm('Να διαγραφεί αυτή η πληρωμή από το ταμείο;')) return;
+        var id = b.getAttribute('data-cbdel');
+        db.cashbox.outflows = db.cashbox.outflows.filter(function (o) { return o.id !== id; });
+        save(); toast('Διαγράφηκε.'); viewCashbox();
+      };
+    });
+  }
+
+  // ---------- Ετήσιος απολογισμός ----------
+  function viewAnnual(selYear) {
+    setHeader('Ετήσιος απολογισμός', '#/');
+    var years = LG.availableYears(db);
+    var year = (selYear && years.indexOf(selYear) >= 0) ? selYear : years[0];
+    var rep = LG.annualReport(db, year);
+
+    var yOpts = years.map(function (y) { return '<option value="' + y + '"' + (y === year ? ' selected' : '') + '>' + y + '</option>'; }).join('');
+    var html = '<div class="year-bar no-print"><label for="yearSel" style="margin:0">Έτος:</label><select id="yearSel">' + yOpts + '</select><button class="btn pri small" id="printAnnualBtn">Εκτύπωση / PDF</button></div>';
+
+    html += '<div class="doc" id="annualDoc">';
+    html += '<div class="doc-head">' + (bname() ? '<div class="bn">' + esc(bname()) + '</div>' : '') + '<h2>Ετήσιος απολογισμός – ' + year + '</h2><div class="mo">' + rep.expenses.monthCount + ' ' + (rep.expenses.monthCount === 1 ? 'μήνας' : 'μήνες') + '</div></div>';
+
+    html += '<h3>1. Δαπάνες έτους ανά κατηγορία</h3><div class="tablewrap"><table class="doc-table" id="annExpTable"><thead><tr><th>Κατηγορία</th><th>Ποσό (€)</th></tr></thead><tbody>';
+    html += '<tr><td>Κοινόχρηστα</td><td>' + fmt(rep.expenses.koin) + '</td></tr>';
+    html += '<tr><td>Ανελκυστήρας</td><td>' + fmt(rep.expenses.elev) + '</td></tr>';
+    html += '<tr><td>Πετρέλαιο' + (rep.expenses.oilLiters ? ' (' + lt(rep.expenses.oilLiters) + ' λίτρα)' : '') + '</td><td>' + fmt(rep.expenses.oil) + '</td></tr>';
+    html += '<tr><td>Δαπάνες ιδιοκτήτη</td><td>' + fmt(rep.expenses.owner) + '</td></tr>';
+    html += '<tr class="tot"><td>Σύνολο δαπανών ' + year + '</td><td>' + fmt(rep.expenses.total) + '</td></tr>';
+    html += '</tbody></table></div>';
+
+    html += '<h3>2. Ταμειακή εικόνα ' + year + '</h3><div class="tablewrap"><table class="doc-table" id="annCashTable"><thead><tr><th>Κίνηση</th><th>Ποσό (€)</th></tr></thead><tbody>';
+    html += '<tr><td>Εισπράξεις από διαμερίσματα</td><td>' + fmt(rep.cashflow.collected) + '</td></tr>';
+    html += '<tr><td>Πληρωμές προμηθευτών (Ταμείο)</td><td>' + fmt(rep.cashflow.outflows) + '</td></tr>';
+    html += '<tr class="tot"><td>Καθαρή διαφορά έτους</td><td>' + fmt(rep.cashflow.net) + '</td></tr>';
+    html += '</tbody></table></div>';
+
+    html += '<h3>3. Ανά διαμέρισμα / άτομο</h3><div class="tablewrap"><table class="doc-table xl" id="annPersonsTable"><thead><tr><th>Διαμ.</th><th class="l">Όνομα</th><th>Χρεώσεις ' + year + '</th><th>Πιστώσεις ' + year + '</th><th>Πληρωμές ' + year + '</th><th>Τρέχουσα οφειλή</th></tr></thead><tbody>';
+    rep.persons.forEach(function (x) {
+      var a = aptById(x.unitId) || {};
+      var nm = personName(a, x.role);
+      var lbl = x.rented ? (ROLE_LABEL[x.role] + (nm ? ' · ' + nm : '')) : (nm || 'Ιδιοκτήτης');
+      if (x.rented && x.role === 'owner' && !nm && !x.charges && !x.credits && !x.payments && !x.owed) return;
+      html += '<tr><td>' + esc(x.code) + '</td><td class="l">' + esc(lbl) + '</td><td>' + fmt(x.charges) + '</td><td>' + fmt(x.credits) + '</td><td>' + fmt(x.payments) + '</td><td class="big">' + balText(x.owed) + '</td></tr>';
+    });
+    var pt = rep.totals;
+    html += '<tr class="tot"><td>ΣΥΝΟΛΟ</td><td></td><td>' + fmt(pt.charges) + '</td><td>' + fmt(pt.credits) + '</td><td>' + fmt(pt.payments) + '</td><td>' + balText(pt.owed) + '</td></tr>';
+    html += '</tbody></table></div>';
+    html += '<p class="hint">Ποσά σε €. Η στήλη «Τρέχουσα οφειλή» δείχνει το συνολικό σημερινό υπόλοιπο κάθε διαμερίσματος.</p></div>';
+
+    app.innerHTML = html;
+    document.getElementById('yearSel').onchange = function (e) { go('#/annual/' + e.target.value); };
+    document.getElementById('printAnnualBtn').onclick = function () { window.print(); };
   }
 
   // ---------- αντίγραφο ----------

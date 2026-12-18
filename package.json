@@ -1,1 +1,1 @@
-{ "name": "koinoxrista", "private": true, "scripts": { "test": "node test/calc.test.js && node test/ledger.test.js && node test/book.test.js && node test/sync.test.js" } }
+{ "name": "koinoxrista", "private": true, "scripts": { "test": "node test/calc.test.js && node test/ledger.test.js && node test/book.test.js && node test/sync.test.js && node test/v2.test.js" } }

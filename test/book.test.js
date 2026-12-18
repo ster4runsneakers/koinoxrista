@@ -1,7 +1,7 @@
 const assert = require('assert');
 const C = require('../calc.js');
 const L = require('../ledger.js');
-const apts = C.DEFAULT_APARTMENTS.map((a, i) => Object.assign({ id: 'u' + i }, a));
+const apts = C.DEFAULT_APARTMENTS.map((a, i) => Object.assign({ id: 'u' + i, rented: true }, a));
 const A1 = 'u0', A2 = 'u1';
 const mk = (id, title) => ({ id, title, expenses: [{ amount: 41.54 }, { amount: 105 }, { amount: 14.26 }], payments: [] });
 const may = mk('may', 'Μάιος 2026'), jun = mk('jun', 'Ιούνιος 2026'), jul = mk('jul', 'Ιούλιος 2026');

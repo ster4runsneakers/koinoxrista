@@ -304,3 +304,45 @@ tr.click{cursor:pointer}
   table.stmt td,table.stmt th{padding-left:3px;padding-right:3px}
   table.stmt td:first-child{padding-right:6px}
 }
+
+/* ---------- v2 management suite (dashboard, cashbox, lock, annual, payer, rented) ---------- */
+.dash-kpis{display:grid;grid-template-columns:1fr;gap:10px;margin-bottom:12px}
+.dash-kpi{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;display:flex;flex-direction:column;gap:3px;text-align:left}
+.dash-kpi span{font-size:14px;color:var(--mut);font-weight:600}
+.dash-kpi b{font-size:22px;color:var(--pri)}
+.dash-kpi.warn-kpi b{color:var(--danger)}
+.dash-kpi.click-kpi{cursor:pointer;width:100%;font-family:inherit}
+.dash-kpi.click-kpi:hover{border-color:var(--pri);background:#f9fcfb}
+@media screen and (min-width:600px){.dash-kpis{grid-template-columns:repeat(3,1fr)}}
+
+.pending-list{display:grid;gap:8px}
+.pending-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:#fafcfb;flex-wrap:wrap}
+.pending-who{display:flex;flex-direction:column;min-width:0;flex:1 1 150px}
+.pending-who b{font-size:16px}
+.pending-who small{color:var(--mut);font-size:13.5px}
+.pending-right{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.pending-amt{font-weight:800;font-size:17px;color:var(--danger);white-space:nowrap}
+.all-paid{background:#e4f5eb;color:#145c36;border:1px solid #b6e3c9;border-radius:12px;padding:12px 14px;font-weight:700;font-size:16px}
+
+.lock-badge{display:inline-flex;align-items:center;gap:4px;font-size:13px;font-weight:700;background:#eef3f1;color:#2c4d43;border:1px solid #c9d8d2;border-radius:999px;padding:2px 9px;vertical-align:middle;margin-left:6px}
+.lock-banner{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;background:#fff4db;border:1px solid #edd08c;color:#634700;border-radius:12px;padding:10px 14px;margin-bottom:12px;font-weight:600}
+.exp-payer-row{margin-top:8px}
+.rented-check{display:flex;align-items:center;gap:10px;margin:10px 0 6px;padding:8px 10px;background:#f4f8f6;border:1px solid var(--line);border-radius:10px;cursor:pointer;font-weight:600;font-size:15px}
+.rented-check input[type="checkbox"]{width:20px;height:20px;min-height:20px;margin:0;accent-color:var(--pri);flex:none}
+.cb-kpis{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
+@media screen and (min-width:700px){.cb-kpis{grid-template-columns:repeat(4,1fr)}}
+.cb-card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:8px}
+.cb-card .h{display:flex;justify-content:space-between;gap:8px;font-weight:700;font-size:16px}
+.cb-card .m{font-size:14px;color:var(--mut);margin-top:3px}
+.cb-card .a{display:flex;justify-content:flex-end;gap:6px;margin-top:8px}
+.year-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.year-bar select{width:auto;min-width:130px;min-height:44px}
+@media screen and (min-width:900px){
+  .exp-head,.exp{grid-template-columns:34px minmax(180px,2fr) 128px minmax(145px,1fr) minmax(135px,.9fr) 50px}
+  .exp-payer-row{display:contents;margin:0}
+  .actions-bar .btn{min-width:140px}
+  .cb-mob{display:none!important}
+}
+@media screen and (max-width:899px){
+  .cb-desk{display:none!important}
+}

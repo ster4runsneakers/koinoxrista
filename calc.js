@@ -12,7 +12,8 @@
     { code: 'Ρ6', k: 2.5,   e: 0,   t: 0,   p: 0 }
   ];
 
-  var CATEGORIES = ['Κοινόχρηστα', 'Ανελκυστήρας', 'Ιδιοκτήτη'];
+  // Βάση χιλιοστών για κάθε δαπάνη. Ο υπόχρεος (payer) ορίζεται ξεχωριστά: 'tenant' ή 'owner'.
+  var CATEGORIES = ['Κοινόχρηστα', 'Ανελκυστήρας'];
 
   function num(v) {
     if (typeof v === 'number') return isFinite(v) ? v : 0;
@@ -40,16 +41,30 @@
 
   function sum(arr) { return arr.reduce(function (s, v) { return s + v; }, 0); }
 
-  // month: { expenses:[{desc, amount, cat}], oil, hours:{code: value} }
-  // apartments: [{code, k, e, t, p}]
+  // Συμβατότητα προς τα πίσω: παλιές δαπάνες με cat === 'Ιδιοκτήτη' (χωρίς payer)
+  // μετατρέπονται σε cat: 'Κοινόχρηστα', payer: 'owner'.
+  function normalizeExpense(x) {
+    x = x || {};
+    var cat = x.cat;
+    var payer = x.payer;
+    if (cat === 'Ιδιοκτήτη') {
+      cat = 'Κοινόχρηστα';
+      if (!payer) payer = 'owner';
+    }
+    if (cat !== 'Ανελκυστήρας') cat = 'Κοινόχρηστα';
+    payer = payer === 'owner' ? 'owner' : 'tenant';
+    return { desc: x.desc || '', amount: num(x.amount), cat: cat, payer: payer };
+  }
+
+  // month: { expenses:[{desc, amount, cat, payer}], oil, hours:{code: value} }
+  // apartments: [{code, k, e, t, p, rented?, name?, ownerName?}]
   function calculate(month, apartments) {
     apartments = apartments && apartments.length ? apartments : DEFAULT_APARTMENTS;
     var apts = apartments.map(function (a) {
-      return { id: a.id, code: a.code, name: a.name || '', k: num(a.k), e: num(a.e), t: num(a.t), p: num(a.p) };
+      var dispName = a.rented ? (a.name || '') : (a.ownerName || a.name || '');
+      return { id: a.id, code: a.code, name: dispName, rented: !!a.rented, k: num(a.k), e: num(a.e), t: num(a.t), p: num(a.p) };
     });
-    var expenses = (month.expenses || []).map(function (x) {
-      return { desc: x.desc || '', amount: num(x.amount), cat: CATEGORIES.indexOf(x.cat) >= 0 ? x.cat : 'Κοινόχρηστα' };
-    }).filter(function (x) { return x.amount !== 0; });
+    var expenses = (month.expenses || []).map(normalizeExpense).filter(function (x) { return x.amount !== 0; });
 
     var oilInfo = oilValue(month);
     var oil = oilInfo.value;
@@ -71,9 +86,11 @@
     var rows = apts.map(function (a, i) {
       var koin = 0, elev = 0, owner = 0;
       expenses.forEach(function (x) {
-        if (x.cat === 'Ανελκυστήρας') elev += round2(x.amount * a.e / 1000);
-        else if (x.cat === 'Ιδιοκτήτη') owner += round2(x.amount * a.k / 1000);
-        else koin += round2(x.amount * a.k / 1000);
+        var mils = x.cat === 'Ανελκυστήρας' ? a.e : a.k;
+        var share = round2(x.amount * mils / 1000);
+        if (x.payer === 'owner') owner += share;
+        else if (x.cat === 'Ανελκυστήρας') elev += share;
+        else koin += share;
       });
       var heatHours = sumUnits === 0 ? 0 : round2(hoursTotal * units[i] / sumUnits);
       var heatFixed = sumP === 0 ? 0 : round2(fixedTotal * a.p / sumP);
@@ -83,6 +100,7 @@
         id: a.id,
         code: a.code,
         name: a.name,
+        rented: a.rented,
         hours: hoursOf(a),
         units: units[i],
         koin: koin,
@@ -140,6 +158,7 @@
     CATEGORIES: CATEGORIES,
     num: num,
     round2: round2,
+    normalizeExpense: normalizeExpense,
     calculate: calculate,
     oilValue: oilValue,
     formatMoney: formatMoney
