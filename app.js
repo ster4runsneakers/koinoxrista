@@ -1322,16 +1322,16 @@
 
   // Σε στενή οθόνη ο πίνακας της έκδοσης μικραίνει ώστε να χωράει ολόκληρος (για φωτογραφία οθόνης).
   function fitDocTables() {
-    Array.prototype.forEach.call(document.querySelectorAll('.doc .tablewrap'), function (w) {
+    Array.prototype.forEach.call(document.querySelectorAll('.doc .tablewrap, .tablewrap:has(#resTable)'), function (w) {
       var t = w.querySelector('table');
       if (!t) return;
       t.style.zoom = '';
-      if (t.scrollWidth > w.clientWidth + 1) t.style.zoom = String(Math.max(0.6, w.clientWidth / t.scrollWidth));
+      if (t.scrollWidth > w.clientWidth + 1) t.style.zoom = String(Math.min(1, w.clientWidth / t.scrollWidth));
     });
   }
   window.addEventListener('resize', fitDocTables);
   window.addEventListener('beforeprint', function () {
-    Array.prototype.forEach.call(document.querySelectorAll('.doc table'), function (t) { t.style.zoom = ''; });
+    Array.prototype.forEach.call(document.querySelectorAll('.doc table, #resTable'), function (t) { t.style.zoom = ''; });
   });
 
   render();

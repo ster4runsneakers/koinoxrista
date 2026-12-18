@@ -270,3 +270,37 @@ tr.click{cursor:pointer}
 .sync-modal h2{margin:0 0 8px;font-size:19px}
 .sync-side{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:8px 0}
 #syncSettings .kv{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid var(--line)}
+
+/* ---------- στοίχιση σε κινητό ---------- */
+@media screen and (max-width:899px){
+  /* πίνακες 2 στηλών (ειδοποιητήριο: υπόλοιπα, απόδειξη): να χωράνε στην κάρτα, ποσά δεξιά στην ίδια στήλη */
+  table.doc-lines{table-layout:fixed;width:100%}
+  table.doc-lines td:first-child{white-space:normal;overflow-wrap:break-word}
+  table.doc-lines td:last-child{width:48%}
+  /* πάνω μπάρα: ο τίτλος σε μία γραμμή, να μη στριμώχνεται από το κουμπί Google */
+  .top h1{min-width:0;font-size:18px;line-height:1.2}
+  .top .icon-btn{flex:none;width:42px;height:42px}
+  .sync-pill{flex:none}
+}
+@media screen and (max-width:560px){
+  /* Εισπράξεις / Σύνολα: οι μικροί πίνακες ανά διαμέρισμα να χωράνε στην κάρτα */
+  table.mini{width:100%;table-layout:fixed}
+  table.mini th,table.mini td{padding:6px 2px;font-size:12px;min-width:0}
+  table.mini th:first-child,table.mini td:first-child{width:24%}
+  table.mini th{font-size:9.5px;padding-left:1px;padding-right:1px;letter-spacing:-0.3px}
+  table.mini td:first-child{white-space:normal}
+  /* Ρυθμίσεις: Κωδικός και Όνομα ενοίκου στην ίδια γραμμή, τα πεδία στο ίδιο ύψος */
+  .unit .grid2{align-items:end}
+  .unit .grid2 label{display:flex;align-items:flex-end;min-height:2.6em}
+  /* Θέρμανση: ετικέτες αποθέματος ίδιου ύψους */
+  #oilBody .grid2{align-items:end}
+}
+@media screen and (max-width:420px){
+  .top{gap:6px;padding-left:8px;padding-right:8px}
+  .top h1{font-size:17px}
+  .top .icon-btn{width:40px;height:40px}
+  .sync-pill{padding:0 8px}
+  /* Ατομική καρτέλα: λίγο αέρα ανάμεσα σε στήλες που στριμώχνονται */
+  table.stmt td,table.stmt th{padding-left:3px;padding-right:3px}
+  table.stmt td:first-child{padding-right:6px}
+}
