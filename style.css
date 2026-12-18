@@ -252,3 +252,21 @@ tr.click{cursor:pointer}
 }
 @media screen and (min-width:900px){ .mob-col{display:none!important} }
 @media screen and (max-width:560px){ table.mini{font-size:13px} table.mini th,table.mini td{padding:7px 2px} }
+
+/* συγχρονισμός */
+.sync-pill{display:inline-flex;align-items:center;gap:6px;height:38px;padding:0 12px;border:1px solid rgba(255,255,255,.35);border-radius:999px;background:rgba(255,255,255,.14);color:#fff;font-size:14px;font-weight:600;cursor:pointer;white-space:nowrap;max-width:46vw}
+.sync-pill .sync-txt{overflow:hidden;text-overflow:ellipsis}
+.sync-dot{width:9px;height:9px;border-radius:50%;background:#cfd8d5;flex:none}
+.sync-pill.synced .sync-dot{background:#7ee0a8}
+.sync-pill.syncing .sync-dot{background:#ffd666}
+.sync-pill.offline,.sync-pill.pending{background:rgba(0,0,0,.18)}
+.sync-pill.offline .sync-dot,.sync-pill.pending .sync-dot{background:#ffb74d}
+.sync-pill.conflict .sync-dot,.sync-pill.error .sync-dot{background:#ff8a80}
+.sync-pill.out{background:#fff;color:var(--pri);border-color:#fff}
+.sync-pill.out .sync-dot{display:none}
+@media screen and (max-width:420px){ .sync-pill{padding:0 9px;font-size:13px;max-width:40vw} .top h1{font-size:19px} }
+.sync-overlay{position:fixed;inset:0;background:rgba(10,25,20,.55);z-index:50;display:flex;align-items:center;justify-content:center;padding:16px}
+.sync-modal{background:#fff;border-radius:16px;padding:18px;max-width:480px;width:100%;max-height:92vh;overflow:auto;box-shadow:0 10px 30px rgba(0,0,0,.25)}
+.sync-modal h2{margin:0 0 8px;font-size:19px}
+.sync-side{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:8px 0}
+#syncSettings .kv{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid var(--line)}

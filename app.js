@@ -76,7 +76,17 @@
   }
   var db = load();
   save();
-  function save() { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) { toast('Δεν αποθηκεύτηκε. Η μνήμη είναι γεμάτη;'); } }
+  var booted = false;
+  function save() {
+    try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) { toast('Δεν αποθηκεύτηκε. Η μνήμη είναι γεμάτη;'); }
+    if (booted && window.KoinSync) window.KoinSync.localChanged();
+  }
+  // Στοιχεία που ήρθαν από τον συγχρονισμό: γράφονται τοπικά χωρίς να ξανασταλούν.
+  function replaceFromSync(d) {
+    db = normalize(d);
+    try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) {}
+    render();
+  }
 
   function toast(msg) {
     var t = document.getElementById('toast');
@@ -501,8 +511,9 @@
     html += '</div><button class="btn block" id="addUnit">+ Προσθήκη διαμερίσματος / θέσης</button>';
     html += '<div class="result" id="milSums"></div><div id="milWarn"></div>';
     html += '<div style="height:10px"></div><button class="btn small" id="resetMils">Επαναφορά αρχικών διαμερισμάτων και χιλιοστών</button></div>';
+    if (window.KoinSync) html += window.KoinSync.settingsHtml();
     html += '<div class="card"><h2>Αντίγραφο ασφαλείας</h2><button class="btn block" id="bkBtn2">Αντίγραφο ασφαλείας / Επαναφορά</button></div>';
-    html += '<p class="muted">Όλα τα στοιχεία, και τα ονόματα, μένουν μόνο σε αυτή τη συσκευή και στο αρχείο αντιγράφου. Δεν στέλνονται πουθενά.</p>';
+    html += '<p class="muted">Χωρίς σύνδεση Google, όλα τα στοιχεία, και τα ονόματα, μένουν μόνο σε αυτή τη συσκευή και στο αρχείο αντιγράφου. Με σύνδεση αποθηκεύονται και στον ιδιωτικό σου χώρο στο cloud, που τον βλέπει μόνο ο εξουσιοδοτημένος λογαριασμός.</p>';
     app.innerHTML = html;
 
     function refresh() {
@@ -549,6 +560,7 @@
       }
     };
     document.getElementById('bkBtn2').onclick = function () { go('#/backup'); };
+    if (window.KoinSync) window.KoinSync.afterRender();
   }
 
   // ---------- εκδόσεις για εκτύπωση / αποστολή ----------
@@ -1323,6 +1335,8 @@
   });
 
   render();
+  booted = true;
+  if (window.KoinSync) window.KoinSync.init({ getData: function () { return db; }, replaceData: replaceFromSync, toast: toast });
 
   if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
     window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () {}); });
