@@ -276,7 +276,7 @@ tr.click{cursor:pointer}
   /* πίνακες 2 στηλών (ειδοποιητήριο: υπόλοιπα, απόδειξη): να χωράνε στην κάρτα, ποσά δεξιά στην ίδια στήλη */
   table.doc-lines{table-layout:fixed;width:100%}
   table.doc-lines td:first-child{white-space:normal;overflow-wrap:break-word}
-  table.doc-lines td:last-child{width:48%}
+  table.doc-lines td:last-child{width:48%;white-space:normal;overflow-wrap:break-word}
   /* πάνω μπάρα: ο τίτλος σε μία γραμμή, να μη στριμώχνεται από το κουμπί Google */
   .top h1{min-width:0;font-size:18px;line-height:1.2}
   .top .icon-btn{flex:none;width:42px;height:42px}
