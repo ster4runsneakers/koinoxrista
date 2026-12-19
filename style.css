@@ -351,10 +351,11 @@ tr.click{cursor:pointer}
 .rec-badge{display:inline-flex;align-items:center;gap:6px;padding:8px 13px;border-radius:10px;font-weight:700;font-size:15px;margin-bottom:10px}
 .rec-badge.ok{background:#e4f5eb;color:#145c36;border:1px solid #b6e3c9}
 .rec-badge.warn{background:#fff3e0;color:#8a3c00;border:1px solid #f5c68a}
-.rec-table{width:100%;border-collapse:collapse;font-size:15px}
-.rec-table td{padding:7px 4px;border-bottom:1px solid var(--line);vertical-align:top}
-.rec-table td:first-child{text-align:left;overflow-wrap:break-word}
-.rec-table td:last-child{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums;padding-left:10px}
+.rec-table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:15px}
+.rec-table td{padding:7px 2px;border-bottom:1px solid var(--line);vertical-align:top}
+.rec-table td:first-child{text-align:left;overflow-wrap:break-word;white-space:normal}
+.rec-table td:last-child{width:112px;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums;padding-left:6px}
+@media screen and (max-width:480px){.rec-table{font-size:13.5px}.rec-table td:last-child{width:96px}}
 .rec-table tr.rec-sep td{border-top:2px solid var(--line);padding-top:9px}
 .rec-table tr.rec-diff.ok td{color:#145c36}
 .rec-table tr.rec-diff.warn td{color:var(--danger)}
