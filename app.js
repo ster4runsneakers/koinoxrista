@@ -393,7 +393,7 @@
     }
     html += '<div class="card"><label for="mtitle">Όνομα μήνα</label><input id="mtitle" value="' + esc(m.title) + '"' + dis + '></div>';
 
-    html += '<div class="card"><h2>Δαπάνες</h2><div class="exp-head desk-only"><span>#</span><span>Δαπάνη</span><span>Ποσό (€)</span><span>Χιλιοστά</span><span>Χρέωση σε</span><span></span></div><div id="exps">';
+    html += '<div class="card"><h2>Δαπάνες</h2><div class="exp-head desk-only"><span>#</span><span>Δαπάνη</span><span>Ποσό (€)</span><span>Χιλιοστά</span><span>Επιβαρύνει</span><span></span></div><div id="exps">';
     m.expenses.forEach(function (x, i) { html += expenseHtml(x, i, locked); });
     html += '</div><button class="btn block" id="addExp"' + dis + '>+ Προσθήκη δαπάνης</button><p class="hint" id="expTot"></p></div>';
 
@@ -514,11 +514,11 @@
     var nx = C.normalizeExpense(x);
     var dis = locked ? ' disabled' : '';
     var opts = CATS.map(function (c) { return '<option' + (c === nx.cat ? ' selected' : '') + '>' + c + '</option>'; }).join('');
-    var pOpts = '<option value="tenant"' + (nx.payer === 'tenant' ? ' selected' : '') + '>Ένοικος</option><option value="owner"' + (nx.payer === 'owner' ? ' selected' : '') + '>Ιδιοκτήτης</option>';
+    var pOpts = '<option value="tenant"' + (nx.payer === 'tenant' ? ' selected' : '') + '>Τρέχουσα (όλοι)</option><option value="owner"' + (nx.payer === 'owner' ? ' selected' : '') + '>Μόνο ιδιοκτήτες (κτίριο)</option>';
     return '<div class="exp"><span class="exp-n desk-only">' + (i + 1) + '</span><label class="mob-only">Δαπάνη ' + (i + 1) + '</label><input data-exp="' + i + '" data-f="desc" value="' + esc(x.desc) + '" placeholder="π.χ. Καθαρισμός"' + dis + '>' +
       '<div class="grid2 exp-amts"><div><input inputmode="decimal" data-exp="' + i + '" data-f="amount" value="' + esc(fmtIn(x.amount)) + '" placeholder="Ποσό €" aria-label="Ποσό"' + dis + '></div>' +
       '<div><select data-exp="' + i + '" data-f="cat" aria-label="Βάση χιλιοστών"' + dis + '>' + opts + '</select></div></div>' +
-      '<div class="exp-payer-row"><select data-exp="' + i + '" data-f="payer" aria-label="Χρέωση σε"' + dis + '>' + pOpts + '</select></div>' +
+      '<div class="exp-payer-row"><select data-exp="' + i + '" data-f="payer" aria-label="Επιβαρύνει"' + dis + '>' + pOpts + '</select></div>' +
       '<div class="exp-del"><button class="btn small danger" data-delexp="' + i + '"' + dis + '><span class="mob-only">Αφαίρεση</span><span class="desk-only">✕</span></button></div></div>';
   }
 
@@ -745,7 +745,7 @@
       if (!amt) return;
       any = true;
       var nx = C.normalizeExpense(x);
-      h += '<tr><td>' + esc(x.desc || '—') + '</td><td>' + esc(nx.cat + (nx.payer === 'owner' ? ' (Ιδιοκτήτη)' : '')) + '</td><td>' + fmt(amt) + '</td></tr>';
+      h += '<tr><td>' + esc(x.desc || '—') + '</td><td>' + esc(nx.cat + (nx.payer === 'owner' ? ' (Μόνο ιδιοκτήτες)' : '')) + '</td><td>' + fmt(amt) + '</td></tr>';
     });
     if (!any) h += '<tr><td colspan="3" class="muted">—</td></tr>';
     h += '<tr class="tot"><td colspan="2">Σύνολο δαπανών (χωρίς θέρμανση)</td><td>' + fmt(r.expensesTotal) + '</td></tr>';
