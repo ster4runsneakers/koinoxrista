@@ -408,3 +408,30 @@ tr.click{cursor:pointer}
 .print-only{display:none}
 .rsv-card .rec-badge{margin-top:12px}
 @media print{.print-only{display:inline!important}.no-print-in{display:none!important}.rsv-card{box-shadow:none;border:0}.rsv-table td{border-color:#999}}
+/* Κινητό: η Ανάλυση αποθεματικού δεν ξεπερνά ποτέ την οθόνη */
+.rsv-table{table-layout:fixed;max-width:100%}
+.rsv-table td{overflow-wrap:anywhere}
+.rsv-table td.amt{width:118px}
+.rsv-table input{min-width:0;max-width:100%;box-sizing:border-box}
+.rsv-card,.rsv-card *{min-width:0}
+#title{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media (max-width:600px){
+  .rsv-table tr.adj{display:flex;flex-wrap:wrap;gap:6px;padding:8px 0;border-bottom:1px solid rgba(127,127,127,.2)}
+  .rsv-table tr.adj td{display:block;width:100%;border:0;padding:0 6px}
+  .rsv-table tr.adj td.amt{text-align:right}
+  .rsv-table td.amt{width:96px}
+}
+@media print{.rsv-table tr.adj{display:table-row}.rsv-table tr.adj td{display:table-cell;width:auto}}
+.rsv-table td,.rsv-table td *{white-space:normal}
+.rsv-table td.amt,.rsv-table td.amt b{white-space:nowrap}
+.rsv-table{width:100%}
+@media (max-width:600px){.rsv-table tr.adj{width:100%;box-sizing:border-box}}
+@media (max-width:600px){
+  .rsv-table,.rsv-table tbody{display:block;width:100%}
+  .rsv-table tr{display:flex;justify-content:space-between;align-items:center;gap:8px;border-bottom:1px solid rgba(127,127,127,.2)}
+  .rsv-table td{border:0;display:block}
+  .rsv-table td:first-child{flex:1 1 auto}
+  .rsv-table td.amt{flex:0 0 auto;width:auto}
+  .rsv-table tr.adj td{flex:1 1 100%}
+  .rsv-table tr.rec-sep{border-top:2px solid currentColor}
+}
