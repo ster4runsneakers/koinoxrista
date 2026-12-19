@@ -27,6 +27,7 @@
     d.schemaVersion = 5;
     if (!Array.isArray(d.entries)) d.entries = [];
     if (!Array.isArray(d.ledgerPayments)) d.ledgerPayments = [];
+    if (!Array.isArray(d.reserveAdjustments)) d.reserveAdjustments = [];
     d.entries.forEach(function (e) {
       if (!e.id) e.id = 'e-' + uid();
       if (e.role !== 'owner') e.role = 'tenant';
@@ -187,6 +188,12 @@
     buys.forEach(function (p) { prices.push(p.price); });
     var differ = prices.some(function (x) { return Math.abs(x - prices[0]) > 0.00005; });
     if (o.method !== 'fifo' && differ) h += '<div class="bk muted"><span>Μέση τιμή: ' + pr(o.avgPrice) + ' €/λτ</span></div>';
+    if (o.hasTankB) {
+      if (o.usedB) h += '<div class="bk"><span>Κατανάλωση Β\' δεξαμενής: ' + lt(o.usedB) + ' λίτρα × ' + pr(o.priceB) + ' € (περιλαμβάνεται)</span><span>' + fmt(o.usedValueB) + ' €</span></div>';
+      h += '<div class="bk muted"><span>Μένουν στην Α\' δεξαμενή: ' + lt(o.endLitersA) + ' λίτρα, αξία ' + fmt(o.endValueA) + ' €</span></div>';
+      h += '<div class="bk muted"><span>Μένουν στη Β\' δεξαμενή: ' + lt(o.endLitersB) + ' λίτρα, αξία ' + fmt(o.endValueB) + ' €</span></div>';
+      return h;
+    }
     if (o.end > 0) h += '<div class="bk muted"><span>Μένουν στη δεξαμενή: ' + lt(o.end) + ' λίτρα, αξία ' + fmt(o.endValue) + ' € (τιμή για τον επόμενο μήνα ' + pr(o.endPrice) + ' €/λτ)</span></div>';
     return h;
   }
@@ -197,6 +204,7 @@
     var ps = prevMonth.stock || {};
     var s = { start: ps.end, startPrice: po.end > 0 ? C.round4(po.endPrice) : '', startValue: po.end > 0 ? po.endValue : '',
       method: ps.method === 'fifo' ? 'fifo' : 'avg', purchases: [{ id: uid(), liters: '', price: '' }], end: '' };
+    if (ps.hasTankB) { s.hasTankB = true; s.startB = ps.endB != null ? ps.endB : ''; s.priceB = ps.priceB != null ? ps.priceB : ''; s.endB = ''; }
     if (s.method === 'fifo' && po.remainingLots && po.remainingLots.length > 1) s.startLots = po.remainingLots;
     return s;
   }
@@ -210,12 +218,12 @@
     document.getElementById('title').textContent = title;
     var b = document.getElementById('backBtn');
     var cur = (location.hash || '#/').replace(/\/$/, '') || '#';
-    var top = ['#', '#/cashbox', '#/collections', '#/book', '#/persons', '#/annual', '#/settings', '#/backup'].indexOf(cur) >= 0;
+    var top = ['#', '#/cashbox', '#/reserve', '#/collections', '#/book', '#/persons', '#/annual', '#/settings', '#/backup'].indexOf(cur) >= 0;
     b.hidden = !back || top;
     b.onclick = function () { go(back || '#/'); };
     markNav();
   }
-  var NAV = [['#/', '🏠 Αρχική'], ['#/cashbox', '💶 Ταμείο'], ['#/collections', '📋 Εισπράξεις / Σύνολα'], ['#/book', '📖 Βιβλίο κοινοχρήστων'], ['#/persons', '👤 Καρτέλες ανά άτομο'], ['#/annual', '📊 Ετήσιος απολογισμός'], ['#/settings', '⚙️ Ρυθμίσεις'], ['#/backup', '💾 Αντίγραφο ασφαλείας']];
+  var NAV = [['#/', '🏠 Αρχική'], ['#/cashbox', '💶 Ταμείο'], ['#/reserve', '🧮 Ανάλυση αποθεματικού'], ['#/collections', '📋 Εισπράξεις / Σύνολα'], ['#/book', '📖 Βιβλίο κοινοχρήστων'], ['#/persons', '👤 Καρτέλες ανά άτομο'], ['#/annual', '📊 Ετήσιος απολογισμός'], ['#/settings', '⚙️ Ρυθμίσεις'], ['#/backup', '💾 Αντίγραφο ασφαλείας']];
   var navMenu = document.getElementById('navMenu'), navBd = document.getElementById('navBackdrop'), menuBtn = document.getElementById('menuBtn');
   navMenu.innerHTML = NAV.map(function (n) { return '<a href="' + n[0] + '">' + n[1] + '</a>'; }).join('');
   function markNav() {
@@ -250,6 +258,7 @@
     if (parts[0] === 'backup') return viewBackup();
     if (parts[0] === 'collections') return viewCollections();
     if (parts[0] === 'cashbox') return viewCashbox();
+    if (parts[0] === 'reserve') return viewReserve();
     if (parts[0] === 'annual') return viewAnnual(parts[1] ? Number(parts[1]) : null);
     if (parts[0] === 'pay' && parts[1]) { var pm = findMonth(parts[1]); if (!pm) return go('#/'); return viewPayments(pm); }
     if (parts[0] === 'receipt' && parts[1]) return viewReceipt(parts[1]);
@@ -514,6 +523,10 @@
           '<div><label for="stMethod">Πώς υπολογίζεται η αξία</label><select id="stMethod"' + dl + '>' +
           '<option value="avg"' + (meth === 'avg' ? ' selected' : '') + '>Μέση τιμή δεξαμενής</option>' +
           '<option value="fifo"' + (meth === 'fifo' ? ' selected' : '') + '>Πρώτα τα παλιά, μετά τα καινούργια</option></select></div></div>' +
+          '<label class="rented-check" style="margin-top:10px"><input type="checkbox" id="stHasB"' + (s.hasTankB ? ' checked' : '') + dl + '><span>Έχω και Β\' δεξαμενή</span></label>' +
+          (s.hasTankB ? '<div class="grid2"><div><label for="stStartB">Β\' δεξαμενή — αρχή (λίτρα)</label><input id="stStartB" inputmode="decimal" data-st="startB" value="' + esc(fmtIn(s.startB)) + '"' + dl + '></div>' +
+          '<div><label for="stEndB">Β\' δεξαμενή — τέλος (λίτρα)</label><input id="stEndB" inputmode="decimal" data-st="endB" value="' + esc(fmtIn(s.endB)) + '"' + dl + '></div></div>' +
+          '<label for="stPriceB">Τιμή Β\' δεξαμενής (€/λτ, προαιρετικό)</label><input id="stPriceB" inputmode="decimal" data-st="priceB" value="' + esc(fmtIn(s.priceB)) + '" placeholder="ίδια τιμή με Α\'"' + dl + '>' : '') +
           '<div class="result" id="oilRes"></div>';
         if (!locked) {
           Array.prototype.forEach.call(body.querySelectorAll('[data-st]'), function (el) {
@@ -539,6 +552,7 @@
             s.purchases.push({ id: uid(), liters: '', price: '' }); save(); drawOil();
             var ins = body.querySelectorAll('[data-f="liters"]'); if (ins.length) ins[ins.length - 1].focus();
           };
+          document.getElementById('stHasB').onchange = function (e) { s.hasTankB = !!e.target.checked; save(); drawOil(); };
           document.getElementById('stMethod').onchange = function (e) { s.method = e.target.value; save(); showOilRes(); };
         }
         showOilRes();
@@ -1578,6 +1592,61 @@
     return 'Διάφορα';
   }
 
+  function viewReserve() {
+    setHeader('Ανάλυση αποθεματικού', '#/');
+    db.cashbox = db.cashbox || { openingBalance: 0, reserveInitial: 0, outflows: [] };
+    db.reserveAdjustments = Array.isArray(db.reserveAdjustments) ? db.reserveAdjustments : [];
+    var rec = LG.reconcileReserve(db);
+    var sgn = function (v) { return (v < 0 ? '−' : '') + fmt(Math.abs(v)) + ' €'; };
+    var row = function (label, v) { return '<tr><td>' + label + '</td><td class="amt">' + sgn(v) + '</td></tr>'; };
+    var litr = function (v) { return v ? ' <span class="muted">(' + lt(v) + ' λίτρα)</span>' : ''; };
+    var html = '<div class="card no-print"><div class="grid2"><div><label for="rsInit">Αρχικό αποθεματικό (€)</label><input id="rsInit" inputmode="decimal" value="' + esc(fmtIn(db.cashbox.reserveInitial)) + '" placeholder="0,00"></div>' +
+      '<div style="display:flex;align-items:flex-end;gap:8px;flex-wrap:wrap"><button class="btn pri small" id="rsSave">Αποθήκευση</button><button class="btn small" id="rsPrint">🖨 Εκτύπωση</button></div></div></div>';
+    html += '<div class="card rsv-card"><h2>Ανάλυση Αποθεματικού</h2><table class="rsv-table"><tbody>' +
+      row('Ταμείο (μετρητά στο χέρι)', rec.cashboxBalance) +
+      row('Εκκρεμείς αποδείξεις κοινοχρήστων <span class="muted">(διαμερίσματα που χρωστούν)</span>', rec.pendingApartments);
+    if (rec.oilHasTankB) {
+      html += row('Υπόλοιπο πετρελαίου Α\' δεξαμενή' + litr(rec.oilEndLitersA), rec.oilStockValueA) +
+        row('Υπόλοιπο πετρελαίου Β\' δεξαμενή' + litr(rec.oilEndLitersB), rec.oilStockValueB);
+    } else {
+      html += row('Υπόλοιπο πετρελαίου στη δεξαμενή' + litr(rec.oilStockLiters), rec.oilStockValue);
+    }
+    if (Math.abs(rec.unpaidExpenses) > 0.004) html += row('Απλήρωτοι λογαριασμοί / αγορές', -rec.unpaidExpenses);
+    if (Math.abs(rec.roundingDiff) > 0.004) html += row('Στρογγυλοποίηση αποδείξεων', -rec.roundingDiff);
+    if (Math.abs(rec.extraEntriesNet) > 0.004) html += row('Έξτρα χρεώσεις/πιστώσεις', -rec.extraEntriesNet);
+    db.reserveAdjustments.forEach(function (a, i) {
+      html += '<tr class="adj"><td><input class="no-print-in" data-adj="' + i + '" data-f="label" value="' + esc(a.label || '') + '" placeholder="π.χ. Διαφορά δεξαμενών ή στρογγυλοποίηση πετρελαίου" aria-label="Περιγραφή διόρθωσης"><span class="print-only">' + esc(a.label || 'Διόρθωση') + '</span></td>' +
+        '<td class="amt"><span class="adj-in no-print"><input data-adj="' + i + '" data-f="amount" inputmode="decimal" value="' + esc(fmtIn(a.amount)) + '" placeholder="0,00" aria-label="Ποσό διόρθωσης"> € <button class="btn xs danger" data-adjx="' + i + '" aria-label="Διαγραφή διόρθωσης">×</button></span><span class="print-only">' + sgn(C.num(a.amount)) + '</span></td></tr>';
+    });
+    html += '<tr class="no-print"><td colspan="2"><button class="btn small" id="rsAddAdj">+ Προσθήκη διόρθωσης</button><p class="hint" style="margin:6px 0 0">Βάλε μείον (−) για αφαίρεση, π.χ. -12,09</p></td></tr>';
+    html += '<tr class="rec-sep"><td><b>Γενικό Σύνολο</b></td><td class="amt"><b id="rsTotal">' + sgn(rec.computedReserve) + '</b></td></tr>' +
+      '<tr><td>Αρχικό Αποθεματικό</td><td class="amt">' + sgn(rec.reserveInitial) + '</td></tr></tbody></table>';
+    if (rec.balanced) html += '<div class="rec-badge ok">✓ Συμφωνεί (0,00 €)</div>';
+    else {
+      html += '<div class="rec-badge warn">Διαφορά: ' + (rec.diff > 0 ? '+' : '') + fmt(rec.diff) + ' €</div>';
+      if (rec.hints.length) {
+        html += '<div class="rec-hints no-print"><b>Πού να κοιτάξεις:</b><ul>';
+        rec.hints.forEach(function (h) { html += '<li>' + esc(h) + '</li>'; });
+        html += '</ul></div>';
+      }
+    }
+    html += '</div>';
+    app.innerHTML = html;
+    document.getElementById('rsSave').onclick = function () { db.cashbox.reserveInitial = C.num(document.getElementById('rsInit').value); save(); toast('Αποθηκεύτηκε.'); viewReserve(); };
+    document.getElementById('rsPrint').onclick = function () { window.print(); };
+    document.getElementById('rsAddAdj').onclick = function () {
+      db.reserveAdjustments.push({ id: 'adj-' + uid(), label: '', amount: '' }); save(); viewReserve();
+      var ins = app.querySelectorAll('[data-adj][data-f="label"]'); if (ins.length) ins[ins.length - 1].focus();
+    };
+    Array.prototype.forEach.call(app.querySelectorAll('[data-adj]'), function (el) {
+      el.oninput = function () { db.reserveAdjustments[+el.getAttribute('data-adj')][el.getAttribute('data-f')] = el.value; save(); };
+      el.onchange = function () { viewReserve(); };
+    });
+    Array.prototype.forEach.call(app.querySelectorAll('[data-adjx]'), function (b) {
+      b.onclick = function () { db.reserveAdjustments.splice(+b.getAttribute('data-adjx'), 1); save(); viewReserve(); };
+    });
+  }
+
   function viewCashbox(editId) {
     setHeader('Ταμείο πολυκατοικίας', '#/');
     db.cashbox = db.cashbox || { openingBalance: 0, reserveInitial: 0, outflows: [] };
@@ -1604,34 +1673,9 @@
       '<p class="hint" style="margin:0;flex:1 1 200px">Όσα χρήματα υπήρχαν στο ταμείο και το συνολικό αρχικό αποθεματικό της πολυκατοικίας.</p>' +
       '<button class="btn pri small" id="cbSettingsSave">Αποθήκευση</button></div></div>';
 
-    // Έλεγχος Αποθεματικού (Συμφωνία)
-    html += '<div class="card rec-card"><h2>Έλεγχος Αποθεματικού (Συμφωνία)</h2>';
-    if (rec.balanced) {
-      html += '<div class="rec-badge ok">✓ Συμφωνεί με το Αρχικό Αποθεματικό</div>';
-    } else {
-      html += '<div class="rec-badge warn">Διαφορά: ' + (rec.diff > 0 ? '+' : '') + fmt(rec.diff) + ' €</div>';
-    }
-    html += '<table class="rec-table"><tbody>' +
-      '<tr><td>Μετρητά στο Ταμείο</td><td>' + fmt(rec.cashboxBalance) + ' €</td></tr>' +
-      '<tr><td>+ Ανεξόφλητα διαμερισμάτων</td><td>' + fmt(rec.pendingApartments) + ' €</td></tr>' +
-      '<tr><td>+ Πετρέλαιο στη δεξαμενή' + (rec.oilStockLiters ? ' <span class="muted">(' + lt(rec.oilStockLiters) + ' λ.)</span>' : '') + '</td><td>' + fmt(rec.oilStockValue) + ' €</td></tr>' +
-      '<tr><td>− Απλήρωτα έξοδα μηνών</td><td>' + (rec.unpaidExpenses ? '−' + fmt(rec.unpaidExpenses) : fmt(0)) + ' €</td></tr>';
-    if (Math.abs(rec.roundingDiff) > 0.004) {
-      html += '<tr><td>− Διαφορές στρογγυλοποίησης</td><td>' + (rec.roundingDiff > 0 ? '−' + fmt(rec.roundingDiff) : '+' + fmt(-rec.roundingDiff)) + ' €</td></tr>';
-    }
-    if (Math.abs(rec.extraEntriesNet) > 0.004) {
-      html += '<tr><td>− Έξτρα χρεώσεις / πιστώσεις βιβλίου</td><td>' + (rec.extraEntriesNet > 0 ? '−' + fmt(rec.extraEntriesNet) : '+' + fmt(-rec.extraEntriesNet)) + ' €</td></tr>';
-    }
-    html += '<tr class="rec-sep"><td><b>= Τρέχον Αποθεματικό</b></td><td><b>' + fmt(rec.computedReserve) + ' €</b></td></tr>' +
-      '<tr><td>Αρχικό Αποθεματικό</td><td>' + fmt(rec.reserveInitial) + ' €</td></tr>' +
-      '<tr class="rec-diff ' + (rec.balanced ? 'ok' : 'warn') + '"><td><b>Διαφορά</b></td><td><b>' + (rec.diff > 0 ? '+' : '') + fmt(rec.diff) + ' €</b></td></tr>' +
-      '</tbody></table>';
-    if (!rec.balanced && rec.hints.length) {
-      html += '<div class="rec-hints"><b>Πού να κοιτάξεις:</b><ul>';
-      rec.hints.forEach(function (h) { html += '<li>' + esc(h) + '</li>'; });
-      html += '</ul></div>';
-    }
-    html += '</div>';
+    // Σύντομη κατάσταση αποθεματικού (η πλήρης ανάλυση είναι στην καρτέλα «Ανάλυση αποθεματικού»)
+    html += '<div class="card rec-summary"><div class="rec-badge ' + (rec.balanced ? 'ok">✓ Αποθεματικό: Συμφωνεί' : 'warn">Διαφορά αποθεματικού: ' + (rec.diff > 0 ? '+' : '') + fmt(rec.diff) + ' €') + '</div>' +
+      '<button class="btn small" id="openReserve">Άνοιγμα Ανάλυσης αποθεματικού →</button></div>';
 
     // Απλήρωτα έξοδα μηνών (1-click «Πληρώθηκε από το Ταμείο»)
     if (rec.unpaidBills.length) {
@@ -1680,6 +1724,7 @@
 
     app.innerHTML = html;
 
+    document.getElementById('openReserve').onclick = function () { go('#/reserve'); };
     document.getElementById('cbSettingsSave').onclick = function () {
       db.cashbox.openingBalance = C.num(document.getElementById('cbOpen').value);
       db.cashbox.reserveInitial = C.num(document.getElementById('cbReserve').value);

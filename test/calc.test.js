@@ -138,3 +138,29 @@ console.log('Όλοι οι έλεγχοι πέρασαν (2).');
   console.log('OK πετρέλαιο με πολλές τιμές (μέση τιμή & πρώτα τα παλιά)');
 }
 
+
+// Β' δεξαμενή (προαιρετική)
+{
+  const ov = (st) => C.oilValue({ oilMode: 'stock', stock: st });
+  const base = { start: 500, startPrice: 1.2, purchases: [], end: 300 };
+  const a = ov(base);
+  assert.equal(a.hasTankB, false);
+  assert.equal(a.endValueA, a.endValue);
+  assert.equal(a.endValueB, 0);
+  // Με δική της τιμή
+  const b = ov(Object.assign({}, base, { hasTankB: true, startB: 200, endB: 150, priceB: 1.4 }));
+  assert.equal(b.usedValueB, 70);
+  assert.equal(b.value, Math.round((a.value + 70) * 100) / 100);
+  assert.equal(b.endValueA, 360);
+  assert.equal(b.endValueB, 210);
+  assert.equal(b.endValue, 570);
+  assert.equal(b.endLitersA, 300);
+  assert.equal(b.endLitersB, 150);
+  // Χωρίς τιμή: ίδια τιμή με Α'
+  const c = ov(Object.assign({}, base, { hasTankB: true, startB: 100, endB: 80, priceB: '' }));
+  assert.equal(c.priceB, 1.2);
+  assert.equal(c.endValueB, 96);
+  assert.equal(c.usedValueB, 24);
+  assert.equal(Math.round((c.endValueA + c.endValueB) * 100) / 100, c.endValue);
+  console.log('OK Β\' δεξαμενή (δική της τιμή & ίδια τιμή με Α\')');
+}

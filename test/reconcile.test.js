@@ -191,3 +191,31 @@ for (const method of ['avg', 'fifo']) {
 }
 console.log('OK συμφωνία 0,00 € με πολλές τιμές/αγορές πετρελαίου (μέση τιμή & πρώτα τα παλιά)');
 
+
+// Α' + Β' δεξαμενή + διορθώσεις αποθεματικού (μείον) => συμφωνία 0,00 €
+{
+  const m = { id: 'tb1', title: 'Ιανουάριος 2027', created: 1, expenses: [], hours: {}, payments: [], oilMode: 'stock',
+    stock: { start: 100, startPrice: 1.2, purchases: [], end: 100, hasTankB: true, startB: 50, endB: 50, priceB: 1.4 } };
+  const db = { apartments: [], months: [m], entries: [], ledgerPayments: [],
+    cashbox: { openingBalance: 23.92, reserveInitial: 201.47, outflows: [] },
+    reserveAdjustments: [{ id: 'a1', label: 'Διαφορά δεξαμενών', amount: -12.09 }, { id: 'a2', label: 'Στρογγυλοποίηση πετρελαίου', amount: '-0,36' }] };
+  const rec = LG.reconcileReserve(db);
+  assert.equal(rec.oilHasTankB, true);
+  eq(rec.oilStockValueA, 120, 'Α δεξαμενή');
+  eq(rec.oilStockValueB, 70, 'Β δεξαμενή');
+  eq(rec.oilStockValue, 190, 'σύνολο πετρελαίου');
+  eq(rec.adjustmentsTotal, -12.45, 'διορθώσεις');
+  eq(rec.computedReserve, 201.47, 'γενικό σύνολο');
+  eq(rec.diff, 0, 'συμφωνία');
+  assert.equal(rec.balanced, true);
+  // Χωρίς διορθώσεις: παλιά συμπεριφορά
+  const rec2 = LG.reconcileReserve(Object.assign({}, db, { reserveAdjustments: undefined }));
+  eq(rec2.computedReserve, 213.92, 'χωρίς διορθώσεις');
+  // sync: κρατά τις διορθώσεις
+  assert.equal(S.hasContent({ reserveAdjustments: [{ id: 'x', label: 'y', amount: 1 }] }), true);
+  assert.equal(S.hasContent({ reserveAdjustments: [] }), false);
+  const copy = JSON.parse(S.stable ? JSON.stringify(db) : JSON.stringify(db));
+  assert.equal(copy.reserveAdjustments.length, 2);
+  assert.notEqual(S.fingerprint(db), S.fingerprint(Object.assign({}, db, { reserveAdjustments: [] })));
+}
+console.log('OK Α\' + Β\' δεξαμενή + διορθώσεις αποθεματικού: συμφωνία 0,00 €');

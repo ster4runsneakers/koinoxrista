@@ -395,3 +395,16 @@ tr.click{cursor:pointer}
 #addBuy{margin:8px 0}
 #stMethod{width:100%;max-width:100%}
 .buy-row input{min-width:0}
+/* Ανάλυση αποθεματικού */
+.rec-summary{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+.rec-summary .rec-badge{margin:0}
+.rsv-table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.rsv-table td{padding:8px 6px;border-bottom:1px solid rgba(127,127,127,.2);vertical-align:middle}
+.rsv-table td.amt{text-align:right;white-space:nowrap}
+.rsv-table tr.adj td:first-child input{width:100%;min-width:0}
+.rsv-table .adj-in{display:inline-flex;align-items:center;gap:4px}
+.rsv-table .adj-in input{width:90px;text-align:right}
+.rsv-table tr.rec-sep td{border-top:2px solid currentColor}
+.print-only{display:none}
+.rsv-card .rec-badge{margin-top:12px}
+@media print{.print-only{display:inline!important}.no-print-in{display:none!important}.rsv-card{box-shadow:none;border:0}.rsv-table td{border-color:#999}}

@@ -222,7 +222,23 @@
       var isLegacy = !hasStartPrice && !Array.isArray(st.purchases) && !Array.isArray(st.startLots);
       var priceOut = isLegacy ? legacyPrice : round4(avgPrice);
       if (used < 0) value = round2(used * (legacyPrice || avgPrice)); // όπως πριν: αρνητικό = λάθος νούμερα
+      // Β' δεξαμενή (προαιρετική): χωρίς hasTankB τίποτα δεν αλλάζει.
+      var endValueA = endValue, endValueB = 0, endLitersB = 0, startB = 0, usedB = 0, usedValueB = 0, priceB = 0, ownPriceB = false;
+      var hasTankB = !!st.hasTankB;
+      if (hasTankB) {
+        startB = num(st.startB); endLitersB = num(st.endB);
+        ownPriceB = num(st.priceB) > 0;
+        priceB = ownPriceB ? num(st.priceB) : (endPrice || startPrice || lastPrice);
+        usedB = Math.round((startB - endLitersB) * 1000) / 1000;
+        usedValueB = usedB !== 0 ? round2(usedB * priceB) : 0;
+        endValueB = round2(endLitersB * priceB);
+        value = round2(value + usedValueB);
+        endValue = round2(endValueA + endValueB);
+        used = Math.round((used + usedB) * 1000) / 1000;
+      }
       return {
+        hasTankB: hasTankB, endLitersA: end, endLitersB: endLitersB, endValueA: endValueA, endValueB: endValueB,
+        startB: startB, usedB: usedB, usedValueB: usedValueB, priceB: round4(priceB), ownPriceB: ownPriceB,
         mode: 'stock', method: method, start: start, startPrice: startPrice, bought: boughtLiters, boughtValue: boughtValue,
         price: priceOut, end: end, liters: used, value: value, endValue: endValue, endPrice: endPrice,
         avgPrice: round4(avgPrice), breakdown: breakdown, remainingLots: remainingLots, purchases: purchases,

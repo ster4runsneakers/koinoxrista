@@ -429,13 +429,19 @@
     B.persons.forEach(function (p) { pendingApartments += B.current[p.key] || 0; });
     pendingApartments = r2(pendingApartments);
 
-    var oilStockValue = 0;
-    var oilStockLiters = 0;
+    var oilStockValue = 0, oilStockValueA = 0, oilStockValueB = 0;
+    var oilStockLiters = 0, oilHasTankB = false, oilEndLitersA = 0, oilEndLitersB = 0;
     for (var si = months.length - 1; si >= 0; si--) {
       if (months[si].oilMode === 'stock') {
         var lst = months[si].stock || {};
         oilStockLiters = Math.round(C.num(lst.end) * 1000) / 1000;
-        oilStockValue = r2(C.oilValue(months[si]).endValue);
+        var lov = C.oilValue(months[si]);
+        oilStockValueA = r2(lov.endValueA != null ? lov.endValueA : lov.endValue);
+        oilStockValueB = r2(lov.endValueB || 0);
+        oilStockValue = r2(oilStockValueA + oilStockValueB);
+        oilHasTankB = !!lov.hasTankB;
+        oilEndLitersA = oilStockLiters;
+        oilEndLitersB = Math.round(C.num(lov.endLitersB) * 1000) / 1000;
         break;
       }
     }
@@ -539,7 +545,12 @@
     extraEntriesNet = r2(extraEntriesNet);
 
     var netAssets = r2(cashboxBalance + pendingApartments + oilStockValue - unpaidExpenses);
-    var computedReserve = r2(netAssets - roundingDiff - extraEntriesNet);
+    var adjustments = (Array.isArray(db.reserveAdjustments) ? db.reserveAdjustments : []).map(function (a) {
+      a = a || {};
+      return { id: a.id, label: String(a.label || ''), amount: r2(C.num(a.amount)) };
+    });
+    var adjustmentsTotal = r2(adjustments.reduce(function (s, a) { return s + a.amount; }, 0));
+    var computedReserve = r2(netAssets - roundingDiff - extraEntriesNet + adjustmentsTotal);
     var reserveInitial = r2(C.num(db.cashbox && db.cashbox.reserveInitial));
     var diff = r2(computedReserve - reserveInitial);
     var balanced = Math.abs(diff) <= 0.01;
@@ -573,6 +584,13 @@
       pendingApartments: pendingApartments,
       oilStockValue: oilStockValue,
       oilStockLiters: oilStockLiters,
+      oilStockValueA: oilStockValueA,
+      oilStockValueB: oilStockValueB,
+      oilHasTankB: oilHasTankB,
+      oilEndLitersA: oilEndLitersA,
+      oilEndLitersB: oilEndLitersB,
+      adjustments: adjustments,
+      adjustmentsTotal: adjustmentsTotal,
       unpaidBills: unpaidBills,
       unpaidExpenses: unpaidExpenses,
       roundingDiff: roundingDiff,
