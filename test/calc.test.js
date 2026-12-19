@@ -54,6 +54,25 @@ console.log('OK απόθεμα πετρελαίου');
 
 assert.equal(C.round2(12.075), 12.08);
 assert.equal(C.formatMoney(1234.5), '1.234,50');
+
+// Χωρίς πάγιο θέρμανσης (100% βάσει ωρών σε όσους άναψαν)
+(function () {
+  var r = C.calculate({
+    expenses: [],
+    oil: 400,
+    noFixedHeat: true,
+    hours: { 'Α1': 0, 'Α2': 0, 'Β1': 0, 'Β2': 10, 'Γ1': 20, 'Γ2': 10 }
+  });
+  assert.strictEqual(r.fixedTotal, 0);
+  assert.strictEqual(r.hoursTotal, 400);
+  assert.strictEqual(r.rows[0].total, 0);
+  assert.strictEqual(r.rows[1].total, 0);
+  assert.strictEqual(r.rows[2].total, 0);
+  assert.ok(r.rows[3].total > 0 && r.rows[4].total > 0 && r.rows[5].total > 0);
+  assert.ok(Math.abs(r.totals.total - 400) <= 0.02);
+  console.log('OK θέρμανση χωρίς πάγιο (μόνο όσοι άναψαν)');
+})();
+
 console.log('Όλοι οι έλεγχοι πέρασαν.');
 
 // ---- Πρόσθετη μονάδα (π.χ. δεύτερη θέση) ----

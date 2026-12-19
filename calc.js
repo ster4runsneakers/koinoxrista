@@ -71,7 +71,7 @@
     var hours = month.hours || {};
 
     var sumP = sum(apts.map(function (a) { return a.p; }));
-    var fixedTotal = round2(oil * (sumP / 1000));
+    var fixedTotal = month.noFixedHeat ? 0 : round2(oil * (sumP / 1000));
     var hoursTotal = oil - fixedTotal;
 
     // Οι ώρες παλιών μηνών είναι αποθηκευμένες με τον κωδικό· οι νέες με σταθερό id.

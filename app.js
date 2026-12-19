@@ -399,7 +399,7 @@
 
     html += '<div class="card"><h2>Θέρμανση – πετρέλαιο</h2>';
     html += '<div class="seg" id="oilSeg"><button data-mode="direct"' + dis + '>Ποσό σε €</button><button data-mode="stock"' + dis + '>Από απόθεμα (λίτρα)</button></div>';
-    html += '<div id="oilBody"></div></div>';
+    html += '<div id="oilBody"></div><label class="rented-check" style="margin-top:10px"><input type="checkbox" id="noFixedHeat"' + (m.noFixedHeat ? ' checked' : '') + dis + '><span>Χωρίς πάγιο αυτόν τον μήνα (100% μόνο σε όσους άναψαν)</span></label></div>';
 
     html += '<div class="card"><h2>Ώρες θέρμανσης</h2><p class="hint">Ώρες που μέτρησε ο ωρομετρητής κάθε διαμερίσματος αυτόν τον μήνα. Άφησέ το κενό αν δεν είχε θέρμανση.</p><div style="height:8px"></div><div class="hours-grid">';
     db.apartments.forEach(function (a) {
@@ -484,6 +484,7 @@
       el.innerHTML = bookLines(o) + warn;
     }
     drawOil();
+    document.getElementById('noFixedHeat').onchange = function (e) { if (locked) return; m.noFixedHeat = !!e.target.checked; save(); };
     if (locked) {
       Array.prototype.forEach.call(document.querySelectorAll('#oilBody input, #oilBody select'), function (el) { el.disabled = true; });
     }
