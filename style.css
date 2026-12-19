@@ -381,3 +381,11 @@ tr.click{cursor:pointer}
 .nav-menu a:hover{background:#f1f3f6}
 .nav-menu a.active{background:var(--pri);color:#fff}
 @media print{.nav-menu,.nav-bd,#menuBtn{display:none!important}}
+/* v13: full-width tables on desktop */
+@media screen and (min-width:900px){
+  main{max-width:none;width:100%;padding-left:20px;padding-right:20px}
+  .top{padding-left:20px;padding-right:20px}
+  .doc{max-width:none;width:100%}
+  .doc.receipt,.receipt.doc{max-width:720px;margin-left:auto;margin-right:auto}
+  table.xl,table.book-table,.doc table.doc-table{width:100%}
+}
