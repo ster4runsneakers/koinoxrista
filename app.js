@@ -179,9 +179,26 @@
   function setHeader(title, back) {
     document.getElementById('title').textContent = title;
     var b = document.getElementById('backBtn');
-    b.hidden = !back;
+    var cur = (location.hash || '#/').replace(/\/$/, '') || '#';
+    var top = ['#', '#/cashbox', '#/collections', '#/book', '#/persons', '#/annual', '#/settings', '#/backup'].indexOf(cur) >= 0;
+    b.hidden = !back || top;
     b.onclick = function () { go(back || '#/'); };
+    markNav();
   }
+  var NAV = [['#/', '🏠 Αρχική'], ['#/cashbox', '💶 Ταμείο'], ['#/collections', '📋 Εισπράξεις / Σύνολα'], ['#/book', '📖 Βιβλίο κοινοχρήστων'], ['#/persons', '👤 Καρτέλες ανά άτομο'], ['#/annual', '📊 Ετήσιος απολογισμός'], ['#/settings', '⚙️ Ρυθμίσεις'], ['#/backup', '💾 Αντίγραφο ασφαλείας']];
+  var navMenu = document.getElementById('navMenu'), navBd = document.getElementById('navBackdrop'), menuBtn = document.getElementById('menuBtn');
+  navMenu.innerHTML = NAV.map(function (n) { return '<a href="' + n[0] + '">' + n[1] + '</a>'; }).join('');
+  function markNav() {
+    var cur = (location.hash || '#/').split('/').slice(0, 2).join('/');
+    if (cur === '#' || cur === '') cur = '#/';
+    Array.prototype.forEach.call(navMenu.querySelectorAll('a'), function (a) { a.classList.toggle('active', a.getAttribute('href') === cur); });
+  }
+  function setMenu(open) { navMenu.hidden = navBd.hidden = !open; menuBtn.setAttribute('aria-expanded', open ? 'true' : 'false'); }
+  menuBtn.onclick = function () { setMenu(navMenu.hidden); };
+  navBd.onclick = function () { setMenu(false); };
+  navMenu.onclick = function (e) { if (e.target.closest('a')) setMenu(false); };
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') setMenu(false); });
+  document.getElementById('title').onclick = function () { go('#/'); };
   document.getElementById('settingsBtn').onclick = function () { go('#/settings'); };
 
   function render() {
@@ -272,7 +289,7 @@
       html += '</div>';
     }
 
-    html += '<div class="actions-bar"><button class="btn pri" id="newBtn">+ Νέος μήνας</button><button class="btn" id="cbBtn">Ταμείο</button><button class="btn" id="collBtn">Εισπράξεις / Σύνολα</button><button class="btn" id="bookBtn">Βιβλίο κοινοχρήστων</button><button class="btn" id="personsBtn0">Καρτέλες</button><button class="btn" id="annBtn">Ετήσιος απολογισμός</button></div>';
+    html += '<div class="actions-bar"><button class="btn pri" id="newBtn">+ Νέος μήνας</button></div>';
     if (!ms.length) html += '<div class="card"><p>Δεν υπάρχει ακόμα κανένας μήνας.</p><p class="muted">Πάτα «Νέος μήνας» για να ξεκινήσεις.</p></div>';
     html += '<div class="month-list">';
     ms.forEach(function (m) {
@@ -289,16 +306,9 @@
       });
       html += '</tbody></table></div>';
     }
-    html += '<div class="card" style="margin-top:14px"><h2>Αντίγραφο ασφαλείας</h2><p class="muted">Κράτα ένα αντίγραφο σε αρχείο για έξτρα σιγουριά.</p><button class="btn block" id="bkBtn">Αντίγραφο ασφαλείας / Επαναφορά</button></div>';
     app.innerHTML = html;
     document.getElementById('kpiCashbox').onclick = function () { go('#/cashbox'); };
     document.getElementById('newBtn').onclick = function () { go('#/new'); };
-    document.getElementById('cbBtn').onclick = function () { go('#/cashbox'); };
-    document.getElementById('collBtn').onclick = function () { go('#/collections'); };
-    document.getElementById('bookBtn').onclick = function () { go('#/book'); };
-    document.getElementById('personsBtn0').onclick = function () { go('#/persons'); };
-    document.getElementById('annBtn').onclick = function () { go('#/annual'); };
-    document.getElementById('bkBtn').onclick = function () { go('#/backup'); };
     Array.prototype.forEach.call(app.querySelectorAll('.month'), function (b) {
       b.onclick = function () { go('#/m/' + b.getAttribute('data-id')); };
     });
