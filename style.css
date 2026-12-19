@@ -346,3 +346,26 @@ tr.click{cursor:pointer}
 @media screen and (max-width:899px){
   .cb-desk{display:none!important}
 }
+
+/* ---------- v3 reserve reconciliation & unpaid bills ---------- */
+.rec-badge{display:inline-flex;align-items:center;gap:6px;padding:8px 13px;border-radius:10px;font-weight:700;font-size:15px;margin-bottom:10px}
+.rec-badge.ok{background:#e4f5eb;color:#145c36;border:1px solid #b6e3c9}
+.rec-badge.warn{background:#fff3e0;color:#8a3c00;border:1px solid #f5c68a}
+.rec-table{width:100%;border-collapse:collapse;font-size:15px}
+.rec-table td{padding:7px 4px;border-bottom:1px solid var(--line);vertical-align:top}
+.rec-table td:first-child{text-align:left;overflow-wrap:break-word}
+.rec-table td:last-child{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums;padding-left:10px}
+.rec-table tr.rec-sep td{border-top:2px solid var(--line);padding-top:9px}
+.rec-table tr.rec-diff.ok td{color:#145c36}
+.rec-table tr.rec-diff.warn td{color:var(--danger)}
+.rec-hints{margin-top:12px;padding:10px 12px;background:#fff8ec;border:1px solid #f2d39c;border-radius:10px;font-size:14px;color:#5a3900}
+.rec-hints ul{margin:6px 0 0;padding-left:18px}
+.rec-hints li{margin:4px 0}
+.unpaid-list{display:grid;gap:8px;margin-top:8px}
+.unpaid-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:#fafcfb;flex-wrap:wrap}
+.unpaid-info{display:flex;flex-direction:column;min-width:0;flex:1 1 160px}
+.unpaid-info b{font-size:15px;overflow-wrap:break-word}
+.unpaid-info small{color:var(--mut);font-size:13px}
+.unpaid-right{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.unpaid-amt{font-weight:800;font-size:16px;white-space:nowrap}
+.link-tag{display:inline-block;font-size:11.5px;font-weight:700;padding:1px 7px;border-radius:999px;background:#e6f2ee;color:#1b5e4b;border:1px solid #bfd9d0;vertical-align:middle;margin-left:4px;white-space:nowrap}

@@ -55,10 +55,10 @@
     if (Array.isArray(data.months) && data.months.length) return true;
     if (Array.isArray(data.entries) && data.entries.length) return true;
     if (Array.isArray(data.ledgerPayments) && data.ledgerPayments.length) return true;
-    if (data.cashbox && ((Array.isArray(data.cashbox.outflows) && data.cashbox.outflows.length) || Number(data.cashbox.openingBalance))) return true;
+    if (data.cashbox && ((Array.isArray(data.cashbox.outflows) && data.cashbox.outflows.length) || Number(data.cashbox.openingBalance) || Number(data.cashbox.reserveInitial))) return true;
     if (String(data.buildingName || '').trim() || String(data.managerName || '').trim()) return true;
     var apts = Array.isArray(data.apartments) ? data.apartments : [];
-    if (apts.some(function (a) { return String((a && a.name) || '').trim() || String((a && a.ownerName) || '').trim(); })) return true;
+    if (apts.some(function (a) { return String((a && a.name) || '').trim() || String((a && a.ownerName) || '').trim() || Number(String((a && a.openingBalance) || 0).replace(',', '.')) || Number(String((a && a.ownerOpeningBalance) || 0).replace(',', '.')); })) return true;
     if (defaultApartments && apts.length && !sameApartments(apts, defaultApartments)) return true;
     return false;
   }

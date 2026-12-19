@@ -14,6 +14,11 @@
   function r2(x) { return C.round2(x); }
   function roleOf(x) { return x && x.role === 'owner' ? 'owner' : 'tenant'; }
   function isRented(apt) { return !!(apt && apt.rented); }
+  function openingBalanceOf(apt, role) {
+    if (!apt) return 0;
+    if (isRented(apt)) return r2(C.num(role === 'owner' ? apt.ownerOpeningBalance : apt.openingBalance));
+    return r2(C.num(apt.openingBalance) + C.num(apt.ownerOpeningBalance));
+  }
 
   function titleKey(title) {
     var p = String(title || '').trim().split(/\s+/);
@@ -116,6 +121,18 @@
       line.balance = bal[k];
       lines[k].push(line);
     }
+
+    persons.forEach(function (person) {
+      var ob = openingBalanceOf(person.apt, person.role);
+      if (Math.abs(ob) > 0.004) {
+        pushLine(person, {
+          type: 'opening', monthId: null, period: -1, date: '',
+          desc: 'Αρχικό υπόλοιπο',
+          charge: ob > 0 ? ob : 0,
+          credit: ob < 0 ? -ob : 0
+        });
+      }
+    });
 
     months.forEach(function (m, pi) {
       var res = C.calculate(m, apartments);
@@ -253,6 +270,10 @@
       if (l.type === 'issue' || l.type === 'charge') t.charges += l.charge;
       else if (l.type === 'credit') t.credits += l.credit;
       else if (l.type === 'payment') t.payments += l.credit;
+      else if (l.type === 'opening') {
+        if (l.charge) t.charges += l.charge;
+        if (l.credit) t.credits += l.credit;
+      }
     });
     t.charges = r2(t.charges); t.credits = r2(t.credits); t.payments = r2(t.payments);
     t.balance = r2(book.current[key] || 0);
@@ -382,12 +403,198 @@
     return { year: year, expenses: exp, cashflow: cashflow, persons: persons, totals: pTot };
   }
 
+  function outflowLinkKey(link) {
+    if (!link || typeof link !== 'object' || !link.monthId) return null;
+    if (link.kind === 'expense' && link.expId) return 'expense|' + link.monthId + '|' + link.expId;
+    if (link.kind === 'oil') return 'oil|' + link.monthId;
+    return null;
+  }
+
+  // Έλεγχος Αποθεματικού (Συμφωνία):
+  // Μετρητά Ταμείου + Ανεξόφλητα διαμερισμάτων + Αξία πετρελαίου δεξαμενής − Απλήρωτα έξοδα μηνών
+  // − Διαφορές στρογγυλοποίησης − Καθαρές έξτρα κινήσεις βιβλίου == Αρχικό Αποθεματικό.
+  function reconcileReserve(db) {
+    db = db || {};
+    var apartments = db.apartments || [];
+    var months = (db.months || []).slice().sort(function (a, b) {
+      var ka = titleKey(a.title), kb = titleKey(b.title);
+      if (ka != null && kb != null && ka !== kb) return ka - kb;
+      return (a.created || 0) - (b.created || 0);
+    });
+    var B = buildBook({ months: months, apartments: apartments, entries: db.entries || [], ledgerPayments: db.ledgerPayments || [] });
+    var cb = cashboxSummary(db);
+    var cashboxBalance = cb.balance;
+
+    var pendingApartments = 0;
+    B.persons.forEach(function (p) { pendingApartments += B.current[p.key] || 0; });
+    pendingApartments = r2(pendingApartments);
+
+    var oilStockValue = 0;
+    var oilStockLiters = 0;
+    for (var si = months.length - 1; si >= 0; si--) {
+      if (months[si].oilMode === 'stock') {
+        var lst = months[si].stock || {};
+        oilStockLiters = Math.round(C.num(lst.end) * 1000) / 1000;
+        oilStockValue = r2(C.num(lst.end) * C.num(lst.price));
+        break;
+      }
+    }
+
+    var outflowsList = (db.cashbox && Array.isArray(db.cashbox.outflows)) ? db.cashbox.outflows : [];
+    var linkedKeys = {};
+    var unlinkedOutflowsCount = 0;
+    var unlinkedOutflowsSum = 0;
+    outflowsList.forEach(function (o) {
+      var k = outflowLinkKey(o && o.link);
+      if (k) linkedKeys[k] = true;
+      else if (o && C.num(o.amount) > 0) {
+        unlinkedOutflowsCount++;
+        unlinkedOutflowsSum += C.num(o.amount);
+      }
+    });
+    unlinkedOutflowsSum = r2(unlinkedOutflowsSum);
+
+    var unpaidBills = [];
+    var roundingDiff = 0;
+    var roundingByMonth = [];
+    var oilMismatches = [];
+    var oilPriceChanges = [];
+    var prevStock = null;
+
+    months.forEach(function (m) {
+      var res = C.calculate(m, apartments);
+      var chargedSum = r2(res.rows.reduce(function (s, r) { return s + r.total; }, 0));
+      var actualCost = r2(res.expensesTotal + res.oil);
+      var mRound = r2(chargedSum - actualCost);
+      roundingDiff = r2(roundingDiff + mRound);
+      if (Math.abs(mRound) > 0.004) {
+        roundingByMonth.push({ monthId: m.id, title: m.title || '', diff: mRound });
+      }
+
+      (m.expenses || []).forEach(function (e, idx) {
+        var nx = C.normalizeExpense(e);
+        if (!(nx.amount > 0)) return;
+        var eid = e.id || ('idx-' + idx);
+        var key = 'expense|' + m.id + '|' + eid;
+        if (!linkedKeys[key]) {
+          unpaidBills.push({
+            key: key, kind: 'expense', monthId: m.id, monthTitle: m.title || '',
+            expId: eid, desc: nx.desc || nx.cat,
+            cat: nx.cat === 'Ανελκυστήρας' ? 'Ανελκυστήρας' : 'Διάφορα',
+            expCat: nx.cat, payer: nx.payer, amount: r2(nx.amount)
+          });
+        }
+      });
+
+      if (m.oilMode === 'stock') {
+        var st = m.stock || {};
+        var bought = C.num(st.bought);
+        var price = C.num(st.price);
+        if (bought > 0 && price > 0) {
+          var oilBuyAmt = r2(bought * price);
+          var okey = 'oil|' + m.id;
+          if (!linkedKeys[okey]) {
+            unpaidBills.push({
+              key: okey, kind: 'oil', monthId: m.id, monthTitle: m.title || '',
+              desc: 'Αγορά πετρελαίου (' + bought + ' λ.)', cat: 'Πετρέλαιο', amount: oilBuyAmt
+            });
+          }
+        }
+        if (prevStock) {
+          var prevEnd = C.num(prevStock.stock && prevStock.stock.end);
+          var curStart = C.num(st.start);
+          if (Math.abs(curStart - prevEnd) > 0.01) {
+            oilMismatches.push({ prevTitle: prevStock.title || '', curTitle: m.title || '', prevEnd: prevEnd, curStart: curStart });
+          }
+          var prevPrice = C.num(prevStock.stock && prevStock.stock.price);
+          if (curStart > 0 && prevPrice > 0 && price > 0 && Math.abs(price - prevPrice) > 0.0001) {
+            oilPriceChanges.push({ prevTitle: prevStock.title || '', curTitle: m.title || '', prevPrice: prevPrice, curPrice: price });
+          }
+        }
+        prevStock = m;
+      } else {
+        var oilAmt = r2(C.num(m.oil));
+        if (oilAmt > 0) {
+          var dkey = 'oil|' + m.id;
+          if (!linkedKeys[dkey]) {
+            unpaidBills.push({
+              key: dkey, kind: 'oil', monthId: m.id, monthTitle: m.title || '',
+              desc: 'Πετρέλαιο θέρμανσης', cat: 'Πετρέλαιο', amount: oilAmt
+            });
+          }
+        }
+      }
+    });
+
+    var unpaidExpenses = r2(unpaidBills.reduce(function (s, b) { return s + b.amount; }, 0));
+
+    var extraEntriesNet = 0;
+    B.periods.forEach(function (per) {
+      per.rows.forEach(function (rw) {
+        extraEntriesNet += (rw.extraCharges || 0) - (rw.credits || 0);
+      });
+    });
+    extraEntriesNet = r2(extraEntriesNet);
+
+    var netAssets = r2(cashboxBalance + pendingApartments + oilStockValue - unpaidExpenses);
+    var computedReserve = r2(netAssets - roundingDiff - extraEntriesNet);
+    var reserveInitial = r2(C.num(db.cashbox && db.cashbox.reserveInitial));
+    var diff = r2(computedReserve - reserveInitial);
+    var balanced = Math.abs(diff) <= 0.01;
+
+    var hints = [];
+    if (!balanced) {
+      if (reserveInitial === 0 && Math.abs(computedReserve) > 0.01) {
+        hints.push('Δεν έχεις συμπληρώσει ακόμα «Αρχικό αποθεματικό». Με τα τωρινά στοιχεία βγαίνει ' + C.formatMoney(computedReserve) + ' €.');
+      }
+      if (unpaidBills.length > 0) {
+        hints.push('Υπάρχουν ' + unpaidBills.length + ' έξοδα μηνών (' + C.formatMoney(unpaidExpenses) + ' €) που δεν έχουν σημειωθεί «Πληρώθηκε από το Ταμείο».');
+        if (unlinkedOutflowsCount > 0) {
+          hints.push('Έχεις ' + unlinkedOutflowsCount + ' χειροκίνητες πληρωμές στο Ταμείο (' + C.formatMoney(unlinkedOutflowsSum) + ' €) χωρίς σύνδεση με μήνα — έλεγξε μήπως κάποια έχει περαστεί διπλά (και στο Ταμείο και ως απλήρωτο έξοδο μήνα).');
+        }
+      } else if (unlinkedOutflowsCount > 0) {
+        hints.push('Υπάρχουν ' + unlinkedOutflowsCount + ' πληρωμές στο Ταμείο (' + C.formatMoney(unlinkedOutflowsSum) + ' €) που δεν συνδέονται με κάποιο έξοδο μήνα.');
+      }
+      if (Math.abs(roundingDiff) > 0.004) {
+        hints.push('Συνολική διαφορά στρογγυλοποιήσεων όλων των μηνών: ' + (roundingDiff > 0 ? '+' : '') + C.formatMoney(roundingDiff) + ' € (έχει ήδη υπολογιστεί αυτόματα).');
+      }
+      oilMismatches.forEach(function (mm) {
+        hints.push('Ασυμφωνία λίτρων πετρελαίου: ο «' + mm.prevTitle + '» έκλεισε με ' + mm.prevEnd + ' λ., αλλά ο «' + mm.curTitle + '» ξεκίνησε με ' + mm.curStart + ' λ.');
+      });
+      oilPriceChanges.forEach(function (pc) {
+        hints.push('Άλλαξε η τιμή λίτρου πετρελαίου από «' + pc.prevTitle + '» (' + C.formatMoney(pc.prevPrice) + ' €) σε «' + pc.curTitle + '» (' + C.formatMoney(pc.curPrice) + ' €), που αλλάζει την αξία του αποθέματος στη δεξαμενή.');
+      });
+    }
+
+    return {
+      cashboxBalance: cashboxBalance,
+      pendingApartments: pendingApartments,
+      oilStockValue: oilStockValue,
+      oilStockLiters: oilStockLiters,
+      unpaidBills: unpaidBills,
+      unpaidExpenses: unpaidExpenses,
+      roundingDiff: roundingDiff,
+      roundingByMonth: roundingByMonth,
+      extraEntriesNet: extraEntriesNet,
+      netAssets: netAssets,
+      computedReserve: computedReserve,
+      reserveInitial: reserveInitial,
+      diff: diff,
+      balanced: balanced,
+      hints: hints,
+      unlinkedOutflowsCount: unlinkedOutflowsCount,
+      unlinkedOutflowsSum: unlinkedOutflowsSum,
+      oilMismatches: oilMismatches
+    };
+  }
+
   var api = {
     buildBook: buildBook, ledger: ledger, totals: totals, personStatement: personStatement,
     balanceAfterPayment: balanceAfterPayment, statusOf: statusOf, STATUS_LABEL: STATUS_LABEL,
     nextReceiptNo: nextReceiptNo, paymentsOf: paymentsOf, titleKey: titleKey,
     isRented: isRented, CASHBOX_CATS: CASHBOX_CATS, cashboxSummary: cashboxSummary,
-    availableYears: availableYears, annualReport: annualReport, yearOfMonth: yearOfMonth
+    availableYears: availableYears, annualReport: annualReport, yearOfMonth: yearOfMonth,
+    openingBalanceOf: openingBalanceOf, reconcileReserve: reconcileReserve
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.KoinLedger = api;
