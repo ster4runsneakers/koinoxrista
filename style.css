@@ -389,3 +389,9 @@ tr.click{cursor:pointer}
   .doc.receipt,.receipt.doc{max-width:720px;margin-left:auto;margin-right:auto}
   table.xl,table.book-table,.doc table.doc-table{width:100%}
 }
+
+.buy-row{display:grid;grid-template-columns:1fr 1fr auto;gap:8px;align-items:end;margin-top:6px}
+.buy-row .buy-x{height:40px;min-width:40px;padding:0 10px}
+#addBuy{margin:8px 0}
+#stMethod{width:100%;max-width:100%}
+.buy-row input{min-width:0}

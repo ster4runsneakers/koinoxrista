@@ -435,7 +435,7 @@
       if (months[si].oilMode === 'stock') {
         var lst = months[si].stock || {};
         oilStockLiters = Math.round(C.num(lst.end) * 1000) / 1000;
-        oilStockValue = r2(C.num(lst.end) * C.num(lst.price));
+        oilStockValue = r2(C.oilValue(months[si]).endValue);
         break;
       }
     }
@@ -488,25 +488,27 @@
 
       if (m.oilMode === 'stock') {
         var st = m.stock || {};
-        var bought = C.num(st.bought);
-        var price = C.num(st.price);
-        if (bought > 0 && price > 0) {
-          var oilBuyAmt = r2(bought * price);
+        var ov = C.oilValue(m);
+        // Όλες οι αγορές του μήνα = ένας λογαριασμός «oil|μήνας» (όπως πριν), με το σύνολο boughtValue.
+        if (ov.bought > 0 && ov.boughtValue > 0) {
           var okey = 'oil|' + m.id;
           if (!linkedKeys[okey]) {
+            var nBuys = ov.purchases.filter(function (p) { return p.liters > 0; }).length;
             unpaidBills.push({
               key: okey, kind: 'oil', monthId: m.id, monthTitle: m.title || '',
-              desc: 'Αγορά πετρελαίου (' + bought + ' λ.)', cat: 'Πετρέλαιο', amount: oilBuyAmt
+              desc: 'Αγορά πετρελαίου (' + ov.bought + ' λ.' + (nBuys > 1 ? ', ' + nBuys + ' αγορές' : '') + ')', cat: 'Πετρέλαιο', amount: ov.boughtValue
             });
           }
         }
         if (prevStock) {
-          var prevEnd = C.num(prevStock.stock && prevStock.stock.end);
-          var curStart = C.num(st.start);
+          var pov = C.oilValue(prevStock);
+          var prevEnd = pov.end;
+          var curStart = ov.start;
           if (Math.abs(curStart - prevEnd) > 0.01) {
             oilMismatches.push({ prevTitle: prevStock.title || '', curTitle: m.title || '', prevEnd: prevEnd, curStart: curStart });
           }
-          var prevPrice = C.num(prevStock.stock && prevStock.stock.price);
+          var prevPrice = pov.endPrice;
+          var price = ov.startPrice;
           if (curStart > 0 && prevPrice > 0 && price > 0 && Math.abs(price - prevPrice) > 0.0001) {
             oilPriceChanges.push({ prevTitle: prevStock.title || '', curTitle: m.title || '', prevPrice: prevPrice, curPrice: price });
           }

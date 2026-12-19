@@ -100,3 +100,41 @@ const renamed = byId.map(a => a.code === 'Γ2' ? Object.assign({}, a, { code: '�
 assert.equal(C.calculate(janId, renamed).rows[5].total, 148.57);
 console.log('OK πρόσθετη μονάδα');
 console.log('Όλοι οι έλεγχοι πέρασαν (2).');
+
+
+// ---- Πετρέλαιο με πολλές τιμές ----
+{
+  const ov = (stock) => C.oilValue({ oilMode: 'stock', stock });
+  const near = (a, b, m) => assert.ok(Math.abs(a - b) < 0.00051, m + ': ' + a + ' vs ' + b);
+  // Παλιός μήνας: ακριβώς όπως πριν
+  let o = ov({ start: 100, bought: 200, price: 1.30, end: 50 });
+  assert.equal(o.liters, 250); assert.equal(o.value, 325); assert.equal(o.price, 1.3);
+  assert.equal(o.bought, 200); assert.equal(o.endValue, 65); assert.equal(o.method, 'avg');
+  o = ov({ start: '100', bought: '', price: '1,30', end: '40' });
+  assert.equal(o.value, 78); assert.equal(o.bought, 0);
+  // Μέση τιμή: 200 @1,20 + 300 @1,35 = 1,29
+  o = ov({ start: 200, startPrice: 1.2, purchases: [{ id: 'a', liters: 300, price: 1.35 }], end: 250 });
+  near(o.avgPrice, 1.29, 'avg'); assert.equal(o.value, 322.5); assert.equal(o.endValue, 322.5); near(o.endPrice, 1.29, 'avg end');
+  assert.equal(C.round2(o.value + o.endValue), o.totalValue);
+  // Πρώτα τα παλιά
+  o = ov({ start: 200, startPrice: 1.2, purchases: [{ id: 'a', liters: 300, price: 1.35 }], end: 250, method: 'fifo' });
+  assert.equal(o.value, 307.5); assert.equal(o.endValue, 337.5); assert.equal(o.endPrice, 1.35);
+  assert.deepEqual(o.breakdown.map(s => [s.liters, s.price]), [[200, 1.2], [50, 1.35]]);
+  assert.deepEqual(o.remainingLots, [{ liters: 250, price: 1.35 }]);
+  // Δύο αγορές στον ίδιο μήνα
+  const two = { start: 100, startPrice: 1.2, purchases: [{ id: 'a', liters: 200, price: 1.3 }, { id: 'b', liters: 100, price: 1.4 }], end: 150 };
+  o = ov(two);
+  assert.equal(o.bought, 300); assert.equal(o.boughtValue, 400); near(o.avgPrice, 1.3, 'avg2');
+  assert.equal(o.value, 325); assert.equal(o.endValue, 195);
+  o = ov(Object.assign({}, two, { method: 'fifo' }));
+  assert.equal(o.value, 315); // 100×1,20 + 150×1,30
+  assert.equal(o.endValue, 205); assert.deepEqual(o.remainingLots, [{ liters: 50, price: 1.3 }, { liters: 100, price: 1.4 }]);
+  // Μεταφορά παρτίδων (startLots) σε επόμενο μήνα
+  o = ov({ start: 300, startPrice: 1.3, startLots: [{ liters: 100, price: 1.2 }, { liters: 200, price: 1.4 }], purchases: [], end: 150, method: 'fifo' });
+  assert.equal(o.value, 120 + 70); assert.equal(o.endValue, 210);
+  // startLots που δεν ταιριάζει με τα λίτρα αγνοείται
+  o = ov({ start: 300, startPrice: 1.3, startLots: [{ liters: 10, price: 9 }], purchases: [], end: 100, method: 'fifo' });
+  assert.equal(o.value, 260);
+  console.log('OK πετρέλαιο με πολλές τιμές (μέση τιμή & πρώτα τα παλιά)');
+}
+

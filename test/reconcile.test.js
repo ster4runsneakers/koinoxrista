@@ -163,3 +163,31 @@ function eq(a, b, msg) {
 }
 
 console.log('Όλοι οι έλεγχοι αποθεματικού πέρασαν.');
+
+
+// ---- Συμφωνία αποθεματικού με πολλές τιμές πετρελαίου ----
+for (const method of ['avg', 'fifo']) {
+  const apts = [
+    { id: 'u1', code: 'Α1', rented: false, k: 500, e: 500, t: 500, p: 50 },
+    { id: 'u2', code: 'Α2', rented: false, k: 500, e: 500, t: 500, p: 50 }
+  ];
+  const mk = (id, title, created, stock) => ({ id, title, created, expenses: [], oilMode: 'stock', stock, hours: { 'Α1': 10, 'Α2': 30 }, payments: [] });
+  const m1 = mk('m1', 'Οκτώβριος 2026', 1, { start: 200, startPrice: 1.2, method, purchases: [{ id: 'p1', liters: 300, price: 1.35 }, { id: 'p2', liters: 150, price: 1.41 }], end: 333 });
+  const o1 = C.oilValue(m1);
+  const m2 = mk('m2', 'Νοέμβριος 2026', 2, { start: 333, startPrice: C.round4(o1.endPrice), startValue: o1.endValue, method, purchases: [{ id: 'p3', liters: 222, price: 1.287 }], end: 101 });
+  if (method === 'fifo' && o1.remainingLots.length > 1) m2.stock.startLots = o1.remainingLots;
+  const months = [m1, m2];
+  const ledgerPayments = []; // αρχικό αποθεματικό = 200 λτ × 1,20 € στη δεξαμενή = 240 €
+  const db0 = { months, apartments: apts, entries: [], ledgerPayments, cashbox: { openingBalance: 0, reserveInitial: 240, outflows: [] } };
+  const rec0 = LG.reconcileReserve(db0);
+  assert.equal(rec0.unpaidBills.filter(x => x.kind === 'oil').length, 2, method + ' 2 απλήρωτοι λογαριασμοί πετρελαίου');
+  eq(rec0.unpaidBills.find(x => x.monthId === 'm1').amount, C.oilValue(m1).boughtValue, method + ' σύνολο αγορών μήνα');
+  const outflows = rec0.unpaidBills.map((bill, i) => ({ id: 'o' + i, date: '2026-11-30', amount: bill.amount, desc: bill.desc, link: { kind: bill.kind, monthId: bill.monthId } }));
+  const db = Object.assign({}, db0, { cashbox: { openingBalance: 0, reserveInitial: 240, outflows } });
+  const rec = LG.reconcileReserve(db);
+  assert.equal(rec.unpaidBills.length, 0, method + ' χωρίς διπλομέτρημα');
+  eq(rec.oilStockValue, C.oilValue(m2).endValue, method + ' αξία δεξαμενής');
+  eq(rec.diff, 0, method + ' συμφωνία 0,00 €');
+}
+console.log('OK συμφωνία 0,00 € με πολλές τιμές/αγορές πετρελαίου (μέση τιμή & πρώτα τα παλιά)');
+

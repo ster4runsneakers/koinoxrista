@@ -167,8 +167,38 @@
   // Λογιστική πετρελαίου (απόθεμα): η αγορά καταγράφεται αλλά δεν χρεώνεται· χρεώνεται η κατανάλωση.
   function bookLines(o) {
     var lt = function (v) { return C.formatMoney(v, v % 1 ? 1 : 0); };
-    return '<div class="bk"><span>Αγορά πετρελαίου: ' + lt(o.bought) + ' λίτρα × ' + C.formatMoney(o.price, 4) + ' €</span><span>' + fmt(C.round2(o.bought * o.price)) + ' € <i class="tag">δεν χρεώνεται</i></span></div>' +
-      '<div class="bk"><span>Κατανάλωση πετρελαίου: ' + lt(o.liters) + ' λίτρα × ' + C.formatMoney(o.price, 4) + ' €</span><span><b>' + fmt(o.value) + ' €</b> <i class="tag on">χρεώνεται</i></span></div>';
+    var pr = function (v) { return C.formatMoney(v, 4).replace(/(,\d\d)00$/, '$1').replace(/(,\d\d\d)0$/, '$1'); };
+    var h = '';
+    var buys = (o.purchases || []).filter(function (p) { return p.liters > 0; });
+    if (buys.length) {
+      var bt = buys.map(function (p) { return lt(p.liters) + ' λίτρα × ' + pr(p.price) + ' €'; }).join(' + ');
+      h += '<div class="bk"><span>Αγορά πετρελαίου: ' + bt + '</span><span>' + fmt(o.boughtValue) + ' € <i class="tag">δεν χρεώνεται</i></span></div>';
+    }
+    var cons;
+    if (o.method === 'fifo' && o.breakdown && o.breakdown.length > 1) {
+      cons = o.breakdown.map(function (s) { return lt(s.liters) + ' λτ × ' + pr(s.price) + ' €'; }).join(' + ');
+      cons = 'Κατανάλωση ' + lt(o.liters) + ' λίτρα (πρώτα τα παλιά): ' + cons;
+    } else {
+      cons = 'Κατανάλωση πετρελαίου: ' + lt(o.liters) + ' λίτρα × ' + pr(o.method === 'fifo' && o.breakdown && o.breakdown.length ? o.breakdown[0].price : o.price) + ' €';
+    }
+    h += '<div class="bk"><span>' + cons + '</span><span><b>' + fmt(o.value) + ' €</b> <i class="tag on">χρεώνεται</i></span></div>';
+    var prices = [];
+    if (o.start > 0) prices.push(o.startPrice);
+    buys.forEach(function (p) { prices.push(p.price); });
+    var differ = prices.some(function (x) { return Math.abs(x - prices[0]) > 0.00005; });
+    if (o.method !== 'fifo' && differ) h += '<div class="bk muted"><span>Μέση τιμή: ' + pr(o.avgPrice) + ' €/λτ</span></div>';
+    if (o.end > 0) h += '<div class="bk muted"><span>Μένουν στη δεξαμενή: ' + lt(o.end) + ' λίτρα, αξία ' + fmt(o.endValue) + ' € (τιμή για τον επόμενο μήνα ' + pr(o.endPrice) + ' €/λτ)</span></div>';
+    return h;
+  }
+
+  // Μεταφορά αποθέματος από τον προηγούμενο μήνα (λίτρα, τιμή, τρόπος, παρτίδες).
+  function carryStock(prevMonth) {
+    var po = C.oilValue(prevMonth);
+    var ps = prevMonth.stock || {};
+    var s = { start: ps.end, startPrice: po.end > 0 ? C.round4(po.endPrice) : '', startValue: po.end > 0 ? po.endValue : '',
+      method: ps.method === 'fifo' ? 'fifo' : 'avg', purchases: [{ id: uid(), liters: '', price: '' }], end: '' };
+    if (s.method === 'fifo' && po.remainingLots && po.remainingLots.length > 1) s.startLots = po.remainingLots;
+    return s;
   }
 
   // ---------- πλοήγηση ----------
@@ -371,8 +401,7 @@
       }
       if (p && p.oilMode === 'stock' && p.stock) {
         m.oilMode = 'stock';
-        m.stock.start = p.stock.end;
-        m.stock.price = p.stock.price;
+        m.stock = carryStock(p);
       }
       db.months.push(m); save();
       go('#/m/' + m.id);
@@ -461,15 +490,57 @@
       var body = document.getElementById('oilBody');
       if (m.oilMode === 'stock') {
         var s = m.stock;
-        body.innerHTML =
-          '<div class="grid2"><div><label for="stStart">Απόθεμα αρχής (λίτρα)</label><input id="stStart" inputmode="decimal" data-st="start" value="' + esc(fmtIn(s.start)) + '"></div>' +
-          '<div><label for="stEnd">Απόθεμα τέλους (λίτρα)</label><input id="stEnd" inputmode="decimal" data-st="end" value="' + esc(fmtIn(s.end)) + '"></div></div>' +
-          '<div class="grid2"><div><label for="stBought">Αγορά (λίτρα)</label><input id="stBought" inputmode="decimal" data-st="bought" value="' + esc(fmtIn(s.bought)) + '"></div>' +
-          '<div><label for="stPrice">Τιμή λίτρου (€)</label><input id="stPrice" inputmode="decimal" data-st="price" value="' + esc(fmtIn(s.price)) + '"></div></div>' +
-          '<div class="result" id="oilRes"></div>';
-        Array.prototype.forEach.call(body.querySelectorAll('[data-st]'), function (el) {
-          el.oninput = function () { m.stock[el.getAttribute('data-st')] = el.value; save(); showOilRes(); };
+        // Παλιός μήνας: μετατροπή σε λίστα αγορών χωρίς να αλλάξει το αποτέλεσμα.
+        if (!Array.isArray(s.purchases)) {
+          if (s.startPrice == null || s.startPrice === '') s.startPrice = s.price != null ? s.price : '';
+          s.purchases = [{ id: uid(), liters: s.bought != null ? s.bought : '', price: s.price != null ? s.price : '' }];
+          if (!locked) save();
+        }
+        if (!s.purchases.length) s.purchases.push({ id: uid(), liters: '', price: '' });
+        var dl = locked ? ' disabled' : '';
+        var ph = '';
+        s.purchases.forEach(function (p, i) {
+          ph += '<div class="buy-row"><div><label for="buyL' + i + '">Αγορά (λίτρα)</label><input id="buyL' + i + '" inputmode="decimal" data-buy="' + i + '" data-f="liters" value="' + esc(fmtIn(p.liters)) + '"' + dl + '></div>' +
+            '<div><label for="buyP' + i + '">Τιμή αγοράς (€/λτ)</label><input id="buyP' + i + '" inputmode="decimal" data-buy="' + i + '" data-f="price" value="' + esc(fmtIn(p.price)) + '"' + dl + '></div>' +
+            '<button class="btn small buy-x" data-buyx="' + i + '" title="Αφαίρεση αγοράς" aria-label="Αφαίρεση αγοράς"' + dl + '>×</button></div>';
         });
+        var meth = s.method === 'fifo' ? 'fifo' : 'avg';
+        body.innerHTML =
+          '<div class="grid2"><div><label for="stStart">Απόθεμα αρχής (λίτρα)</label><input id="stStart" inputmode="decimal" data-st="start" value="' + esc(fmtIn(s.start)) + '"' + dl + '></div>' +
+          '<div><label for="stStartPrice">Τιμή αρχικού αποθέματος (€/λτ)</label><input id="stStartPrice" inputmode="decimal" data-st="startPrice" value="' + esc(fmtIn(s.startPrice)) + '"' + dl + '></div></div>' +
+          '<div class="buys">' + ph + '</div>' +
+          '<button class="btn small" id="addBuy"' + dl + '>+ Προσθήκη αγοράς</button>' +
+          '<div class="grid2"><div><label for="stEnd">Απόθεμα τέλους (λίτρα)</label><input id="stEnd" inputmode="decimal" data-st="end" value="' + esc(fmtIn(s.end)) + '"' + dl + '></div>' +
+          '<div><label for="stMethod">Πώς υπολογίζεται η αξία</label><select id="stMethod"' + dl + '>' +
+          '<option value="avg"' + (meth === 'avg' ? ' selected' : '') + '>Μέση τιμή δεξαμενής</option>' +
+          '<option value="fifo"' + (meth === 'fifo' ? ' selected' : '') + '>Πρώτα τα παλιά, μετά τα καινούργια</option></select></div></div>' +
+          '<div class="result" id="oilRes"></div>';
+        if (!locked) {
+          Array.prototype.forEach.call(body.querySelectorAll('[data-st]'), function (el) {
+            el.oninput = function () {
+              var f = el.getAttribute('data-st');
+              m.stock[f] = el.value;
+              if (f === 'start' || f === 'startPrice') { delete m.stock.startLots; delete m.stock.startValue; }
+              save(); showOilRes();
+            };
+          });
+          Array.prototype.forEach.call(body.querySelectorAll('[data-buy]'), function (el) {
+            el.oninput = function () { s.purchases[+el.getAttribute('data-buy')][el.getAttribute('data-f')] = el.value; save(); showOilRes(); };
+          });
+          Array.prototype.forEach.call(body.querySelectorAll('[data-buyx]'), function (el) {
+            el.onclick = function () {
+              var i = +el.getAttribute('data-buyx');
+              if (s.purchases.length > 1) s.purchases.splice(i, 1);
+              else s.purchases[0] = { id: uid(), liters: '', price: '' };
+              save(); drawOil();
+            };
+          });
+          document.getElementById('addBuy').onclick = function () {
+            s.purchases.push({ id: uid(), liters: '', price: '' }); save(); drawOil();
+            var ins = body.querySelectorAll('[data-f="liters"]'); if (ins.length) ins[ins.length - 1].focus();
+          };
+          document.getElementById('stMethod').onchange = function (e) { s.method = e.target.value; save(); showOilRes(); };
+        }
         showOilRes();
       } else {
         body.innerHTML = '<label for="oilV">Αξία πετρελαίου που κάηκε τον μήνα (€)</label><input id="oilV" inputmode="decimal" value="' + esc(fmtIn(m.oil)) + '" placeholder="0">';
@@ -486,7 +557,7 @@
     drawOil();
     document.getElementById('noFixedHeat').onchange = function (e) { if (locked) return; m.noFixedHeat = !!e.target.checked; save(); };
     if (locked) {
-      Array.prototype.forEach.call(document.querySelectorAll('#oilBody input, #oilBody select'), function (el) { el.disabled = true; });
+      Array.prototype.forEach.call(document.querySelectorAll('#oilBody input, #oilBody select, #oilBody button'), function (el) { el.disabled = true; });
     }
 
     Array.prototype.forEach.call(app.querySelectorAll('[data-hours]'), function (el) {
@@ -497,7 +568,7 @@
     document.getElementById('payBtn').onclick = function () { go('#/pay/' + m.id); };
     document.getElementById('dupBtn').onclick = function () {
       var n = clone(m); n.id = uid(); n.created = Date.now(); n.title = nextTitle(); n.locked = false;
-      if (m.oilMode === 'stock' && m.stock) { n.stock = { start: m.stock.end, bought: '', price: m.stock.price, end: '' }; }
+      if (m.oilMode === 'stock' && m.stock) { n.stock = carryStock(m); }
       (n.expenses || []).forEach(function (x) { x.id = 'ex-' + uid(); });
       n.hours = {};
       n.payments = [];
@@ -752,8 +823,13 @@
     h += '<tr class="tot"><td colspan="2">Σύνολο δαπανών (χωρίς θέρμανση)</td><td>' + fmt(r.expensesTotal) + '</td></tr>';
     var o = r.oilInfo;
     if (o.mode === 'stock') {
-      h += '<tr class="nocharge"><td>Αγορά πετρελαίου' + (o.bought ? ' (' + lt(o.bought) + ' λίτρα × ' + C.formatMoney(o.price, 4) + ' €)' : '') + '</td><td><i class="tag">δεν χρεώνεται</i></td><td>' + fmt(C.round2(o.bought * o.price)) + '</td></tr>';
-      h += '<tr><td>Κατανάλωση πετρελαίου (' + lt(o.liters) + ' λίτρα × ' + C.formatMoney(o.price, 4) + ' €)</td><td>Θέρμανση</td><td>' + fmt(o.value) + '</td></tr>';
+      var rbuys = (o.purchases || []).filter(function (p) { return p.liters > 0; });
+      var rpr = function (v) { return C.formatMoney(v, 4); };
+      h += '<tr class="nocharge"><td>Αγορά πετρελαίου' + (rbuys.length ? ' (' + rbuys.map(function (p) { return lt(p.liters) + ' λίτρα × ' + rpr(p.price) + ' €'; }).join(' + ') + ')' : '') + '</td><td><i class="tag">δεν χρεώνεται</i></td><td>' + fmt(o.boughtValue) + '</td></tr>';
+      var rc = (o.method === 'fifo' && o.breakdown && o.breakdown.length > 1)
+        ? o.breakdown.map(function (s) { return lt(s.liters) + ' λτ × ' + rpr(s.price) + ' €'; }).join(' + ')
+        : lt(o.liters) + ' λίτρα × ' + rpr(o.method === 'fifo' && o.breakdown && o.breakdown.length ? o.breakdown[0].price : o.price) + ' €';
+      h += '<tr><td>Κατανάλωση πετρελαίου (' + rc + ')</td><td>Θέρμανση</td><td>' + fmt(o.value) + '</td></tr>';
     } else if (o.value) {
       h += '<tr><td>Κατανάλωση πετρελαίου</td><td>Θέρμανση</td><td>' + fmt(o.value) + '</td></tr>';
     }

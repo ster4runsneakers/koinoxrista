@@ -137,13 +137,97 @@
   // Αξία πετρελαίου μήνα.
   // oilMode 'direct': oil = ποσό €.
   // oilMode 'stock': απόθεμα αρχής + αγορά − απόθεμα τέλους = λίτρα που κάηκαν· αξία = λίτρα × τιμή λίτρου.
+  function round4(n) { return Math.round((Number(n) || 0) * 10000 + 1e-9) / 10000; }
+
+  // Πολλές τιμές: αρχικό απόθεμα (startPrice ή startLots) + αγορές (purchases).
+  // method 'avg' = μέση τιμή δεξαμενής, 'fifo' = πρώτα τα παλιά, μετά τα καινούργια.
+  // Παλιοί μήνες { start, bought, price, end } δίνουν ακριβώς το ίδιο αποτέλεσμα με πριν.
   function oilValue(month) {
     month = month || {};
     if (month.oilMode === 'stock') {
       var st = month.stock || {};
-      var start = num(st.start), bought = num(st.bought), price = num(st.price), end = num(st.end);
-      var liters = start + bought - end;
-      return { mode: 'stock', start: start, bought: bought, price: price, end: end, liters: Math.round(liters * 1000) / 1000, value: round2(liters * price) };
+      var start = num(st.start), end = num(st.end), legacyPrice = num(st.price);
+      var hasStartPrice = st.startPrice != null && String(st.startPrice).trim() !== '';
+      var startPrice = hasStartPrice ? num(st.startPrice) : legacyPrice;
+      var method = st.method === 'fifo' ? 'fifo' : 'avg';
+      var purchases = [];
+      if (Array.isArray(st.purchases)) {
+        st.purchases.forEach(function (p) {
+          p = p || {};
+          purchases.push({ id: p.id, liters: num(p.liters), price: num(p.price) });
+        });
+      } else if (num(st.bought) > 0) {
+        purchases.push({ id: 'legacy', liters: num(st.bought), price: legacyPrice });
+      }
+      var boughtLiters = 0, boughtValue = 0;
+      purchases.forEach(function (p) { boughtLiters += p.liters; boughtValue += p.liters * p.price; });
+      boughtLiters = Math.round(boughtLiters * 1000) / 1000;
+      boughtValue = round2(boughtValue);
+      var totalLiters = start + boughtLiters;
+      var used = Math.round((totalLiters - end) * 1000) / 1000;
+
+      var lots = [];
+      if (start > 0) {
+        var sl = Array.isArray(st.startLots) ? st.startLots.map(function (l) { return { liters: num(l && l.liters), price: num(l && l.price) }; }).filter(function (l) { return l.liters > 0; }) : null;
+        var slSum = 0;
+        if (sl) sl.forEach(function (l) { slSum += l.liters; });
+        if (sl && sl.length && Math.abs(slSum - start) <= 0.01) lots = sl;
+        else {
+          // startValue (αξία που έμεινε τον προηγούμενο μήνα) κρατά τα λεπτά ακριβή χωρίς στρογγυλοποίηση τιμής.
+          var sv = (st.startValue != null && String(st.startValue).trim() !== '') ? num(st.startValue) : null;
+          if (sv != null && Math.abs(sv - start * startPrice) <= Math.max(0.05, start * 0.0001)) lots.push({ liters: start, price: sv / start });
+          else lots.push({ liters: start, price: startPrice });
+        }
+      }
+      purchases.forEach(function (p) { if (p.liters > 0) lots.push({ liters: p.liters, price: p.price }); });
+      // Αξία δεξαμενής = αξία αρχικού αποθέματος + σύνολο αγορών (όπως πληρώθηκαν), ώστε
+      // χρεωμένο + ό,τι έμεινε να συμφωνεί πάντα στο λεπτό με το αποθεματικό.
+      var startLotsValue = 0, nStartLots = lots.length - purchases.filter(function (p) { return p.liters > 0; }).length;
+      for (var li = 0; li < nStartLots; li++) startLotsValue += lots[li].liters * lots[li].price;
+      var totalValue = round2(round2(startLotsValue) + boughtValue);
+      var totalExact = 0;
+      lots.forEach(function (l) { totalExact += l.liters * l.price; });
+      var lastPrice = 0;
+      lots.forEach(function (l) { if (l.price) lastPrice = l.price; });
+      if (!lastPrice) lastPrice = startPrice || legacyPrice;
+
+      var value, endValue, endPrice, avgPrice, breakdown = [], remainingLots = [];
+      if (method === 'fifo') {
+        var left = used > 0 ? used : 0, sumUsed = 0, sumRem = 0;
+        lots.forEach(function (l) {
+          var take = Math.min(l.liters, left);
+          if (take > 0.0005) {
+            breakdown.push({ liters: Math.round(take * 1000) / 1000, price: l.price, value: round2(take * l.price) });
+            sumUsed += take * l.price;
+            left -= take;
+          } else take = 0;
+          var rem = Math.round((l.liters - take) * 1000) / 1000;
+          if (rem > 0.0005) { remainingLots.push({ liters: rem, price: l.price }); sumRem += rem * l.price; }
+        });
+        if (left > 0.0005) sumUsed += left * lastPrice; // κάηκαν περισσότερα από όσα υπήρχαν: τελευταία τιμή
+        endValue = round2(sumRem);
+        value = used > 0 ? round2(totalValue - endValue) : 0;
+        if (used > 0 && left > 0.0005) value = round2(sumUsed);
+        endPrice = end > 0 ? round4(endValue / end) : lastPrice;
+        avgPrice = used > 0 ? round4(value / used) : endPrice;
+      } else {
+        avgPrice = totalLiters > 0 ? totalExact / totalLiters : lastPrice;
+        value = used > 0 ? round2(used * avgPrice) : 0;
+        endValue = (end > 0 && totalLiters > 0) ? round2(totalValue - value) : 0;
+        endPrice = end > 0 ? round4(endValue / end) : round4(avgPrice);
+        remainingLots = end > 0 ? [{ liters: end, price: endPrice }] : [];
+        breakdown = used > 0 ? [{ liters: used, price: round4(avgPrice), value: value }] : [];
+      }
+      // Παλιό πεδίο price: η τιμή που χρεώνεται ανά λίτρο (για παλιούς μήνες ίδια με πριν).
+      var isLegacy = !hasStartPrice && !Array.isArray(st.purchases) && !Array.isArray(st.startLots);
+      var priceOut = isLegacy ? legacyPrice : round4(avgPrice);
+      if (used < 0) value = round2(used * (legacyPrice || avgPrice)); // όπως πριν: αρνητικό = λάθος νούμερα
+      return {
+        mode: 'stock', method: method, start: start, startPrice: startPrice, bought: boughtLiters, boughtValue: boughtValue,
+        price: priceOut, end: end, liters: used, value: value, endValue: endValue, endPrice: endPrice,
+        avgPrice: round4(avgPrice), breakdown: breakdown, remainingLots: remainingLots, purchases: purchases,
+        totalValue: round2(totalValue)
+      };
     }
     return { mode: 'direct', value: num(month.oil) };
   }
@@ -158,6 +242,7 @@
     CATEGORIES: CATEGORIES,
     num: num,
     round2: round2,
+    round4: round4,
     normalizeExpense: normalizeExpense,
     calculate: calculate,
     oilValue: oilValue,
