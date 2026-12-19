@@ -1640,7 +1640,7 @@
     };
     Array.prototype.forEach.call(app.querySelectorAll('[data-adj]'), function (el) {
       el.oninput = function () { db.reserveAdjustments[+el.getAttribute('data-adj')][el.getAttribute('data-f')] = el.value; save(); };
-      el.onchange = function () { viewReserve(); };
+      if (el.getAttribute('data-f') === 'amount') el.onchange = function () { viewReserve(); };
     });
     Array.prototype.forEach.call(app.querySelectorAll('[data-adjx]'), function (b) {
       b.onclick = function () { db.reserveAdjustments.splice(+b.getAttribute('data-adjx'), 1); save(); viewReserve(); };
